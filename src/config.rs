@@ -302,6 +302,9 @@ fn validate(config: &Config) -> Result<()> {
     regex_lite::Regex::new(pattern)
       .context(format!("status.waiting_patterns: bad pattern {pattern:?}"))?;
   }
+  if let Err(problem) = crate::tui::encode::detach_byte(&config.ui.detach_key) {
+    fail!("ui.detach_key: {problem}");
+  }
   if config.ui.theme != "nord" {
     fail!("ui.theme: only \"nord\" is available");
   }

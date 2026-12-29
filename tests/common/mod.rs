@@ -212,6 +212,11 @@ impl Term {
       .expect("type into the pty");
   }
 
+  /// Types raw bytes, as one write. A terminal sends a key's bytes together.
+  pub fn writer_bytes(&mut self, bytes: &[u8]) {
+    self.writer.write_all(bytes).expect("type into the pty");
+  }
+
   pub fn resize(&mut self, rows: u16, cols: u16) {
     self.pty.resize(rows, cols).expect("resize");
     self.screen.resize(rows, cols);

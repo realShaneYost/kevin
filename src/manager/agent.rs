@@ -342,7 +342,9 @@ impl Agent {
   }
 
   pub fn resize(&mut self, rows: u16, cols: u16) {
-    if self.screen.size() == (rows, cols) {
+    // An agent that has ended keeps its last screen as it was: a smaller
+    // size would cut text off for good.
+    if self.screen.size() == (rows, cols) || self.ended.is_some() {
       return;
     }
     if let Some(pty) = &self.pty

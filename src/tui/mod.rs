@@ -1,7 +1,10 @@
 //! The terminal UI: setting the terminal up and putting it back, the keys,
 //! and building what the dashboard shows from the manager's state.
 
+pub mod attached;
+pub mod canvas;
 pub mod dashboard;
+pub mod encode;
 pub mod text;
 pub mod theme;
 
@@ -25,6 +28,7 @@ use crate::manager::agent::Agent;
 use crate::manager::status::State;
 use crate::manager::{Event, Manager, findings};
 use crate::paths;
+use crate::tui::attached::Chip;
 use crate::tui::dashboard::{Detail, Modal, Row, View};
 use crate::tui::theme::Theme;
 
@@ -49,9 +53,24 @@ enum Dialog {
   },
 }
 
+/// Which of the views is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+  Dashboard,
+  /// The agent with this id fills the pane and gets the keys.
+  Attached(u64),
+}
+
 pub struct Tui {
   terminal: Terminal<CrosstermBackend<Stdout>>,
   theme: Theme,
+  mode: Mode,
+  /// The byte the detach key sends, and the key as the config names it.
+  detach: u8,
+  detach_key: String,
+  /// The agent the user detached from with their last key. Pressing the
+  /// detach key again goes back and sends that agent the key itself (D8).
+  just_detached: Option<u64>,
   /// The selected agent's id. The selection follows the agent, not the row (D7).
   selected: Option<u64>,
   dialog: Option<Dialog>,
@@ -71,7 +90,11 @@ fn restore_terminal() {
 
 impl Tui {
   /// Takes over the terminal and starts the thread that reads its input.
-  pub fn start(events: Sender<Event>, _config: &Config) -> Result<Tui> {
+  pub fn start(events: Sender<Event>, config: &Config) -> Result<Tui> {
+    let detach = match encode::detach_byte(&config.ui.detach_key) {
+      Ok(byte) => byte,
+      Err(problem) => fail!("ui.detach_key: {problem}"),
+    };
     if !stdout().is_terminal() || !std::io::stdin().is_terminal() {
       fail!("kevin needs a terminal to draw in. Run it in a terminal pane, or use --headless.");
     }
@@ -98,6 +121,10 @@ impl Tui {
     Ok(Tui {
       terminal,
       theme: Theme::from_env(),
+      mode: Mode::Dashboard,
+      detach,
+      detach_key: config.ui.detach_key.trim().to_ascii_lowercase(),
+      just_detached: None,
       selected: None,
       dialog: None,
       notice: None,
@@ -117,13 +144,74 @@ impl Tui {
   }
 
   pub fn draw(&mut self, manager: &Manager) -> Result<()> {
-    let view = self.view(manager);
+    // A shutdown is shown on the dashboard, where the agents' states are.
+    if manager.shutting_down() {
+      self.mode = Mode::Dashboard;
+    }
     let theme = self.theme;
+    if let Mode::Attached(id) = self.mode {
+      match manager.registry.by_id(id) {
+        Some(agent) => {
+          let view = self.attached_view(manager, agent);
+          self
+            .terminal
+            .draw(|frame| {
+              if let Some(cursor) = attached::render(&view, &theme, frame.buffer_mut()) {
+                frame.set_cursor_position(cursor);
+              }
+            })
+            .context("cannot draw")?;
+          return Ok(());
+        }
+        None => self.mode = Mode::Dashboard,
+      }
+    }
+    let view = self.view(manager);
     self
       .terminal
       .draw(|frame| dashboard::render(&view, &theme, frame.buffer_mut()))
       .context("cannot draw")?;
     Ok(())
+  }
+
+  fn attached_view<'a>(&self, manager: &'a Manager, agent: &'a Agent) -> attached::View<'a> {
+    let mut chips: Vec<Chip> = manager
+      .registry
+      .agents
+      .iter()
+      .map(|a| Chip {
+        number: a.number,
+        name: a.name.clone(),
+        state: a.state(),
+        current: a.id == agent.id,
+      })
+      .collect();
+    chips.sort_by_key(|chip| chip.number);
+    let (screen, after) = agent.screen.shown(!agent.alive());
+    attached::View {
+      detach_key: self.detach_key.clone(),
+      name: agent.name.clone(),
+      state: agent.state(),
+      alive: agent.alive(),
+      note: agent.note.clone(),
+      running_secs: agent.running_secs(manager.now()),
+      chips,
+      screen,
+      after,
+    }
+  }
+
+  /// Fills the pane with one agent. It gets the pane's size at once, in case
+  /// a resize of all agents is still waiting for the size to hold still.
+  fn attach(&mut self, id: u64, manager: &mut Manager) {
+    self.selected = Some(id);
+    self.mode = Mode::Attached(id);
+    self.notice = None;
+    manager.resize_now(id);
+  }
+
+  fn too_small(&self) -> bool {
+    canvas::too_small(self.size.0, self.size.1)
   }
 
   /// The agents in display order: those that need input first, the rest in
@@ -241,24 +329,77 @@ impl Tui {
     match event {
       TermEvent::Resize(cols, rows) => {
         self.size = (cols, rows);
+        // A pane too small to show an agent leaves the agents as they are.
+        if self.too_small() {
+          return;
+        }
         let (rows, cols) = self.agent_size();
         manager.set_agent_size(rows, cols);
+        // The agent on screen follows at once. The others follow when the
+        // size has held still.
+        if let Mode::Attached(id) = self.mode {
+          manager.resize_now(id);
+        }
       }
       TermEvent::Paste(text) => {
-        if let Some(Dialog::NewAgent { text: typed }) = &mut self.dialog {
+        if let Mode::Attached(id) = self.mode {
+          if !self.too_small()
+            && let Some(agent) = manager.registry.by_id(id)
+          {
+            agent.write(&encode::paste(&text, agent.screen.bracketed_paste()));
+          }
+        } else if let Some(Dialog::NewAgent { text: typed }) = &mut self.dialog {
           typed.push_str(&text.replace(['\r', '\n'], " "));
         }
       }
       TermEvent::Key(key) if key.kind != KeyEventKind::Release => {
+        if let Mode::Attached(id) = self.mode {
+          self.on_attached_key(key, id, manager);
+          return;
+        }
         self.notice = None;
         if self.dialog.is_some() {
           self.on_dialog_key(key, manager);
-        } else {
-          self.on_dashboard_key(key, manager);
+          return;
         }
+        // D8: the detach key straight after detaching goes back to that
+        // agent and types the key itself into it.
+        let back_to = self.just_detached.take();
+        if encode::key(&key, false) == [self.detach] {
+          match back_to.and_then(|id| manager.registry.by_id(id)) {
+            Some(agent) if agent.alive() => {
+              let id = agent.id;
+              agent.write(&[self.detach]);
+              self.attach(id, manager);
+            }
+            _ => {}
+          }
+          return;
+        }
+        self.on_dashboard_key(key, manager);
       }
       _ => {}
     }
+  }
+
+  /// A key while attached. Every key goes to the agent except the detach key.
+  fn on_attached_key(&mut self, key: KeyEvent, id: u64, manager: &mut Manager) {
+    let Some(agent) = manager.registry.by_id(id) else {
+      self.mode = Mode::Dashboard;
+      return;
+    };
+    let bytes = encode::key(&key, agent.screen.application_cursor());
+    if bytes == [self.detach] {
+      self.mode = Mode::Dashboard;
+      self.just_detached = Some(id);
+      return;
+    }
+    // Nothing is typed into a screen the user cannot see.
+    if self.too_small() || bytes.is_empty() {
+      return;
+    }
+    // A finished agent is read only: `write` passes nothing on.
+    agent.write(&bytes);
   }
 
   fn move_selection(&mut self, manager: &Manager, step: isize) {
@@ -292,16 +433,21 @@ impl Tui {
         let number = digit as usize - '0' as usize;
         match manager.registry.agents.iter().find(|a| a.number == number) {
           Some(agent) => {
-            self.selected = Some(agent.id);
-            self.notice =
-              Some("Attaching to an agent arrives in phase 3. The digit selected it.".to_string());
+            let id = agent.id;
+            self.attach(id, manager);
           }
           None => self.notice = Some(format!("There is no agent {number}.")),
         }
       }
-      KeyCode::Enter => self.notice = Some("Attaching to an agent arrives in phase 3.".to_string()),
+      KeyCode::Enter => match selected {
+        Some(agent) => {
+          let id = agent.id;
+          self.attach(id, manager);
+        }
+        None => self.notice = Some("No agent selected.".to_string()),
+      },
       KeyCode::Char('t') => {
-        self.notice = Some("The telemetry view arrives in phase 3.".to_string())
+        self.notice = Some("The telemetry view arrives with milestone M5.".to_string())
       }
       KeyCode::Char('n') => {
         self.dialog = Some(Dialog::NewAgent {

@@ -25,6 +25,8 @@ pub struct Theme {
   pub tokens: Color,
   /// Labels. nord3 is too dark for text on nord0.
   pub dim: Color,
+  /// False when the terminal only takes the 256 standard colours.
+  pub truecolor: bool,
 }
 
 impl Theme {
@@ -58,6 +60,16 @@ impl Theme {
       good: c(0xA3BE8C),
       tokens: c(0xB48EAD),
       dim: c(0xA7B1C2),
+      truecolor,
+    }
+  }
+
+  /// A colour an agent asked for by its red, green and blue values.
+  pub fn rgb(&self, r: u8, g: u8, b: u8) -> Color {
+    if self.truecolor {
+      Color::Rgb(r, g, b)
+    } else {
+      Color::Indexed(nearest_256(r, g, b))
     }
   }
 

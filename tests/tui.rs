@@ -69,10 +69,6 @@ fn the_dashboard_follows_agents_and_keys() {
   term.wait_for_text("claims notes/uart.md", SOON);
   term.wait_for_text("? waiting for input", SOON);
 
-  // Attach and telemetry are phase 3. The keys say so.
-  term.type_text("\r");
-  term.wait_for_text("arrives in phase 3", SOON);
-
   // Close needs a yes when the agent has not finished.
   term.type_text("x");
   term.wait_for_text("asker has not finished. Close it anyway?", SOON);
@@ -183,4 +179,258 @@ fn a_missing_agent_command_is_shown_at_startup() {
   term.wait_for_text("The manager's config file is", SOON);
   term.type_text("q");
   term.wait_exit(SOON);
+}
+
+/// The detach key, as a terminal sends `ctrl-]`.
+const DETACH: &str = "\x1d";
+
+/// M4 "done when": attach to an agent that is asking, type an answer,
+/// detach, and the agent carries on. Then the finished agent, read only.
+#[test]
+fn attaching_answering_and_detaching() {
+  let world = World::new(&[]);
+  let mut term = start(&world, 45, 160);
+  world.ok(&[
+    "spawn",
+    "--name",
+    "asker",
+    "script: ask:Which one?,work:2,finish\nTrace the timeout",
+  ]);
+  world.ok(&["spawn", "--name", "other", "script: work:120"]);
+  term.wait_for_text("▲ 1 asker", SOON);
+  term.wait_for_text("● 2 other", SOON);
+
+  // By number, from the dashboard.
+  term.type_text("1");
+  term.wait_for_text("ctrl-] dashboard  │  asker  ▲ needs input", SOON);
+  term.wait_for_text("agent 1 of 2", SOON);
+  // Between the bars is the agent's own screen, at the size it was given.
+  term.wait_for_text("fake-agent · asker · 160x43", SOON);
+  // The frame arrives in pieces, so wait for the whole of it.
+  term.wait_for("the attached view, and no dashboard", SOON, |screen| {
+    let lines = screen.lines();
+    lines[0].starts_with(" ctrl-] dashboard")
+      && lines[1].contains("fake-agent · asker")
+      && lines[44].contains("1 asker ▲")
+      && lines[44].contains("2 other ●")
+      && lines[44].ends_with("ctrl-] then 1-2 to jump")
+      && screen.text().contains("Which one?")
+      && !screen.text().contains("Agents (2)")
+  });
+
+  // What is typed goes to the agent and shows in its prompt box, with the
+  // terminal's cursor behind it.
+  term.type_text("the second one");
+  term.wait_for("the cursor in the agent's prompt box", SOON, |screen| {
+    let (row, col) = screen.vt().cursor_position();
+    let line = screen.lines()[row as usize].clone();
+    let before: String = line.chars().take(col as usize).collect();
+    !screen.vt().hide_cursor() && before.ends_with("the second one")
+  });
+  term.type_text("\r");
+  term.wait_for_text("> the second one", SOON);
+  term.wait_for_text("thanks, continuing", SOON);
+  // The top bar follows the agent's state.
+  term.wait_for_text("asker  ● working", SOON);
+
+  // Detach. The dashboard is back and the agent carries on to its end.
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (2)", SOON);
+  world.wait_state("asker", State::Closed, Duration::from_secs(30));
+  term.wait_for_text("✓ 1 asker", SOON);
+  let path = world.transitions("asker");
+  assert_eq!(
+    path,
+    [
+      "starting -> working",
+      "working -> needs_input",
+      "needs_input -> working",
+      "working -> done",
+      "done -> closed"
+    ],
+  );
+
+  // A finished agent can be looked at, and nothing typed there goes anywhere.
+  term.type_text("1");
+  term.wait_for_text("finished, read only", SOON);
+  term.wait_for_text("read only · ctrl-] then 1-2 to jump", SOON);
+  term.wait_for_text("> the second one", SOON);
+  assert!(
+    term.screen.vt().hide_cursor(),
+    "no cursor on a finished agent"
+  );
+  term.type_text("hello?\r");
+  // Straight on to the other agent: detach, then its number.
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (2)", SOON);
+  term.type_text("2");
+  term.wait_for_text("ctrl-] dashboard  │  other  ● working", SOON);
+  term.wait_for_text("agent 2 of 2", SOON);
+  assert!(!world.screen_of("other").contains("hello?"));
+
+  // Kevin's own keys do nothing here. Even q is the agent's.
+  term.type_text("q");
+  world.wait_screen("other", "> q", SOON);
+  term.wait_for_text("> q", SOON);
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (2)", SOON);
+  // Enter attaches to the selected agent, which is still the last one.
+  term.type_text("\r");
+  term.wait_for_text("ctrl-] dashboard  │  other", SOON);
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (2)", SOON);
+  term.type_text("9");
+  term.wait_for_text("There is no agent 9.", SOON);
+}
+
+/// Every key goes to the agent as the bytes a terminal sends for it. The
+/// fake agent's `keys` step prints what it receives.
+#[test]
+fn keys_reach_the_agent_byte_for_byte() {
+  let world = World::new(&[]);
+  let mut term = start(&world, 45, 160);
+  world.ok(&["spawn", "--name", "typist", "script: keys:120"]);
+  term.wait_for_text("● 1 typist", SOON);
+  term.type_text("\r");
+  term.wait_for_text("keys: showing every byte received", SOON);
+
+  // What a terminal sends for a key, and so what the agent must get.
+  let keys: [(&str, &[u8]); 24] = [
+    ("a", b"a"),
+    ("é", "é".as_bytes()),
+    ("enter", b"\r"),
+    ("tab", b"\t"),
+    ("shift-tab", b"\x1b[Z"),
+    ("backspace", b"\x7f"),
+    ("ctrl-c", b"\x03"),
+    ("ctrl-d", b"\x04"),
+    ("ctrl-j", b"\n"),
+    ("ctrl-n", b"\x0e"),
+    ("ctrl-p", b"\x10"),
+    ("ctrl-space", b"\x00"),
+    ("ctrl-\\", b"\x1c"),
+    ("ctrl-_", b"\x1f"),
+    ("up", b"\x1b[A"),
+    ("left", b"\x1b[D"),
+    ("ctrl-right", b"\x1b[1;5C"),
+    ("shift-up", b"\x1b[1;2A"),
+    ("home", b"\x1b[H"),
+    ("delete", b"\x1b[3~"),
+    ("page up", b"\x1b[5~"),
+    ("f1", b"\x1bOP"),
+    ("f5", b"\x1b[15~"),
+    ("alt-enter", b"\x1b\r"),
+  ];
+  let hex = |bytes: &[u8]| {
+    bytes
+      .iter()
+      .map(|b| format!("{b:02x}"))
+      .collect::<Vec<_>>()
+      .join(" ")
+  };
+  for (name, bytes) in keys {
+    term.writer_bytes(bytes);
+    let want = format!("keys: {}", hex(bytes));
+    term.wait_for(&format!("{name} to arrive as {want}"), SOON, |screen| {
+      // The last line the agent printed is this key. No key in the list is
+      // the same as the one before it.
+      screen
+        .lines()
+        .iter()
+        .rev()
+        .find(|l| l.contains("keys: "))
+        .is_some_and(|l| l.trim().ends_with(&want))
+    });
+  }
+  // Esc on its own. The terminal library waits a moment to see whether a
+  // longer sequence follows.
+  term.writer_bytes(b"\x1b");
+  term.wait_for("esc to arrive", SOON, |screen| {
+    screen
+      .lines()
+      .iter()
+      .rev()
+      .find(|l| l.contains("keys: "))
+      .is_some_and(|l| l.trim().ends_with("keys: 1b"))
+  });
+
+  // A paste arrives as one piece, inside the markers the agent asked for.
+  term.writer_bytes(b"\x1b[200~two\nlines\x1b[201~");
+  let pasted = format!("keys: {}", hex(b"\x1b[200~two\nlines\x1b[201~"));
+  term.wait_for_text(&pasted, SOON);
+
+  // D8: the detach key detaches at once. Pressed again straight away, it
+  // goes back and the agent gets the key itself.
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (1)", SOON);
+  assert!(!world.screen_of("typist").contains("keys: 1d"));
+  term.type_text(DETACH);
+  term.wait_for_text("ctrl-] dashboard  │  typist", SOON);
+  term.wait_for_text("keys: 1d", SOON);
+  // With another key in between, it is not that.
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (1)", SOON);
+  term.type_text("j");
+  term.type_text(DETACH);
+  term.type_text("9");
+  term.wait_for_text("There is no agent 9.", SOON);
+  let screen = world.screen_of("typist");
+  assert_eq!(screen.matches("keys: 1d").count(), 1, "{screen}");
+}
+
+/// M4 "done when", second half: resizing the pane reflows the agent.
+#[test]
+fn resizing_while_attached() {
+  let world = World::new(&[]);
+  let mut term = start(&world, 45, 160);
+  world.ok(&["spawn", "--name", "one", "script: work:120"]);
+  world.ok(&["spawn", "--name", "two", "script: work:120"]);
+  term.wait_for_text("● 2 two", SOON);
+  term.type_text("1");
+  term.wait_for_text("fake-agent · one · 160x43", SOON);
+
+  term.resize(36, 120);
+  // The agent redraws for the new size, and kevin's bars are at the new edges.
+  term.wait_for_text("fake-agent · one · 120x34", SOON);
+  term.wait_for("the bottom strip on the last row", SOON, |screen| {
+    let lines = screen.lines();
+    lines.len() == 36 && lines[35].contains("1 one ●") && lines[0].ends_with("agent 1 of 2")
+  });
+  // The agent that is not on screen follows once the size has held.
+  world.wait_screen("two", "120x34", SOON);
+
+  // Too small to show: the one line, and typing goes nowhere.
+  term.resize(20, 90);
+  term.wait_for_text("kevin: pane too small (90x20)", SOON);
+  term.type_text("blind");
+  term.resize(45, 160);
+  term.wait_for_text("fake-agent · one · 160x43", SOON);
+  term.type_text("seen");
+  term.wait_for_text("> seen", SOON);
+  assert!(!world.screen_of("one").contains("blind"));
+
+  // The agent's prompt is its second row from the bottom, so the cursor is
+  // on the pane's third row from the bottom.
+  term.wait_for("the cursor to follow", SOON, |screen| {
+    screen.vt().cursor_position().0 == 42
+  });
+}
+
+/// A closed pane while attached: the terminal is put back and nothing is left.
+#[test]
+fn closing_the_pane_while_attached() {
+  let world = World::new(&[]);
+  let mut term = start(&world, 30, 110);
+  let manager_pid = world.manager_pid();
+  world.ok(&["spawn", "--name", "one", "script: work:120"]);
+  term.wait_for_text("● 1 one", SOON);
+  term.type_text("\r");
+  term.wait_for_text("ctrl-] dashboard  │  one", SOON);
+  kevin::manager::pty::signal_pid(manager_pid, rustix::process::Signal::HUP);
+  term.wait_exit(SOON);
+  world.assert_nothing_left(manager_pid, Duration::from_secs(2));
+  assert!(
+    !term.screen.vt().alternate_screen(),
+    "kevin left its full-screen view"
+  );
 }

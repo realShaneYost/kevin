@@ -56,3 +56,16 @@ Choices made while building, where the spec was silent. One line each. The large
 - `enter`, the digits and `t` are in the key hints but only show a note until phase 3. A digit already selects the agent with that number.
 - The Linux network trace test (`nothing_touches_the_network_while_kevin_runs`) has not been run yet: this machine is a Mac. Its trace reader is tested here on sample strace output, and the test body compiles here. Its first real run is the first `cargo test` in WSL or in CI.
 - A manager that cannot find `agent_cmd` says so when it starts, on the dashboard's bottom line (or on stderr when headless), and names the config it runs on. The same hint is added to the error a failed `spawn` returns. The usual cause is a manager started without `--config`, and before this the error only appeared in the other pane.
+
+## M4
+
+- Below 100 x 28 the attached view shows the same "pane too small" line as the dashboard. While it shows, what is typed is not passed to the agent, because the user cannot see where it goes. The detach key still works. Agents are not resized to a pane that small.
+- An agent that has ended keeps its last screen at the size it had. A pane of another size cuts it at the right and bottom, or leaves room around it.
+- When a finished agent printed something after leaving its full-screen view (an error on the way out, usually), the read-only view shows those lines over the bottom rows, under a rule that says what they are. The dashboard's Last output box already showed them.
+- `ui.detach_key` is `ctrl-` and one character: a letter or one of `\ ] ^ _`. `ctrl-m`, `ctrl-i`, `ctrl-j` and `ctrl-h` are refused, because a terminal sends the same bytes for Enter, Tab, a line end and (on some terminals) Backspace. `ctrl-[` is refused because it is Esc.
+- D8 as built: the detach key detaches at once. If the very next key on the dashboard is the detach key again, kevin goes back to that agent and types the key itself into it. Any other key in between ends that.
+- The bottom strip lists agents in number order, not in the dashboard's order, so a chip does not move while you look at it. Names are shortened, then dropped, when the pane is too narrow for all of them.
+- A paste into an agent that has not asked for bracketed paste is typed, with each line end as Enter. That is what a terminal does.
+- The cursor in the attached view is the terminal's own cursor, put where the agent has it. Kevin does not copy the cursor shape an agent asks for.
+- The mouse is not captured, so selecting text with the terminal's own mouse selection works in every view.
+- `t` shows a note until the telemetry view arrives with M5.

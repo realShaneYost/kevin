@@ -261,6 +261,15 @@ impl Manager {
     }
   }
 
+  /// Gives one agent the pane's size at once, without waiting for the size to
+  /// hold still. This is for the agent the user is looking at.
+  pub fn resize_now(&mut self, id: u64) {
+    let (rows, cols) = self.agent_size;
+    if let Some(agent) = self.registry.by_id_mut(id) {
+      agent.resize(rows, cols);
+    }
+  }
+
   /// Closes every agent, then lets the main loop end. With `step`, each stage
   /// of the close sequence gets that long in place of the configured time.
   pub fn begin_shutdown(&mut self, step: Option<Duration>) {

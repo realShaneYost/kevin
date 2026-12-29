@@ -1,0 +1,36 @@
+ ctrl-] dashboard  │  test-triage  ✗ exited · exit code 1  11:48  finished, read only                                          agent 5 of 5
+
+  › Trace the UART timeout in the telemetry task. Find where the timeout is set
+
+  ✓ Read src/telemetry/uart_task.c
+  ✓ Read src/hal/uart.h
+
+  I found two timeouts that are meant to describe the same wait.
+   uart_task.c:88  #define TLM_UART_TIMEOUT_MS 50
+
+  ▲ Which one is intended?
+  1 Align both to 50 ms
+  2 Make the task use the HAL default of 200 ms
+  note link  inverse  日本語 é
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+── printed after it left its full-screen view ──────────────────────────────────────────────────────────────────────────────────────────────
+error: lost the connection to the model
+try again later
+  1 journal-cleanup ●   2 uart-timeout ▲   3 doc-survey ●   4 build-flags ✓   5 test-triage ✗           read only · ctrl-] then 1-5 to jump

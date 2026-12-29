@@ -216,6 +216,24 @@ impl Screen {
     lines
   }
 
+  /// What to paint cell by cell. For a program that is still running this is
+  /// its screen as it is now. For one that has ended it is the last
+  /// full-screen view, and the lines it printed after leaving that view.
+  pub fn shown(&self, ended: bool) -> (&vt100::Screen, Vec<String>) {
+    let now = self.parser.screen();
+    match &self.left_behind {
+      Some(old) if ended && !now.alternate_screen() => {
+        let after = self
+          .lines()
+          .into_iter()
+          .filter(|l| !l.trim().is_empty())
+          .collect();
+        (old, after)
+      }
+      _ => (now, Vec::new()),
+    }
+  }
+
   /// The whole visible text.
   pub fn text(&self) -> String {
     self.lines().join("\n")
@@ -247,6 +265,11 @@ impl Screen {
 
   pub fn bracketed_paste(&self) -> bool {
     self.parser.screen().bracketed_paste()
+  }
+
+  /// True when the program asked for the arrow keys in their application form.
+  pub fn application_cursor(&self) -> bool {
+    self.parser.screen().application_cursor()
   }
 }
 

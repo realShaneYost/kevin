@@ -9,12 +9,14 @@
 use std::path::PathBuf;
 
 use kevin::manager::findings::Item;
+use kevin::manager::screen::Screen;
 use kevin::manager::status::State;
+use kevin::tui::attached::{self, Chip};
 use kevin::tui::dashboard::{self, Detail, Modal, Row, View};
 use kevin::tui::theme::Theme;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
-use ratatui_core::style::Color;
+use ratatui_core::style::{Color, Modifier};
 
 fn row(number: usize, name: &str, state: State, running_secs: u64, task_line: &str) -> Row {
   Row {
@@ -95,8 +97,16 @@ fn text_of(buf: &Buffer) -> String {
   let mut out = String::new();
   for y in 0..area.height {
     let mut line = String::new();
+    // The cell after a wide character belongs to it.
+    let mut skip = 0;
     for x in 0..area.width {
-      line.push_str(buf[(x, y)].symbol());
+      if skip > 0 {
+        skip -= 1;
+        continue;
+      }
+      let symbol = buf[(x, y)].symbol();
+      skip = kevin::tui::text::width(symbol).saturating_sub(1);
+      line.push_str(symbol);
     }
     out.push_str(line.trim_end());
     out.push('\n');
@@ -273,4 +283,246 @@ fn state_colours() {
     .unwrap();
   assert_eq!(buf[(5, y as u16)].bg, theme.selected);
   assert_eq!(buf[(5, y as u16 + 4)].bg, theme.bg);
+}
+
+// ---------------------------------------------------------------------------
+// The attached view (docs/mockups/attached.svg)
+
+/// A terminal screen like the mockup's: what an agent CLI draws when it
+/// asks a question. The cursor ends in the prompt box.
+fn agent_screen(rows: u16, cols: u16) -> Screen {
+  let mut screen = Screen::new(rows, cols, 0);
+  let at = |row: u16, col: u16| format!("\x1b[{row};{col}H");
+  let mut out = String::from("\x1b[?1049h\x1b[2J");
+  out += &at(2, 3);
+  out +=
+    "\x1b[2m›\x1b[0m Trace the UART timeout in the telemetry task. Find where the timeout is set";
+  out += &at(4, 3);
+  out += "\x1b[32m✓\x1b[0m \x1b[2mRead\x1b[0m src/telemetry/uart_task.c";
+  out += &at(5, 3);
+  out += "\x1b[32m✓\x1b[0m \x1b[2mRead\x1b[0m src/hal/uart.h";
+  out += &at(7, 3);
+  out += "I found two timeouts that are meant to describe the same wait.";
+  out += &at(8, 3);
+  out += "\x1b[48;5;236m uart_task.c:88  \x1b[38;2;129;161;193m#define\x1b[39m TLM_UART_TIMEOUT_MS \x1b[33m50\x1b[39m  \x1b[0m";
+  out += &at(10, 3);
+  out += "\x1b[1;33m▲ Which one is intended?\x1b[0m";
+  out += &at(11, 3);
+  out += "\x1b[36m1\x1b[0m Align both to 50 ms";
+  out += &at(12, 3);
+  out += "\x1b[36m2\x1b[0m Make the task use the HAL default of 200 ms";
+  out += &at(13, 3);
+  out += "\x1b[3mnote\x1b[0m \x1b[4mlink\x1b[0m \x1b[7m inverse \x1b[0m 日本語 é";
+  // The prompt box, three rows above the bottom.
+  let width = cols as usize - 4;
+  out += &at(rows - 3, 3);
+  out += &format!("\x1b[36m╭{}╮", "─".repeat(width - 2));
+  out += &at(rows - 2, 3);
+  out += &format!("│{}│", " ".repeat(width - 2));
+  out += &at(rows - 1, 3);
+  out += &format!("╰{}╯\x1b[0m", "─".repeat(width - 2));
+  out += &at(rows - 2, 5);
+  out += "› 3, and note which callers still rely on the default ";
+  screen.feed(out.as_bytes());
+  screen
+}
+
+fn chips(current: usize) -> Vec<Chip> {
+  [
+    (1, "journal-cleanup", State::Working),
+    (2, "uart-timeout", State::NeedsInput),
+    (3, "doc-survey", State::Working),
+    (4, "build-flags", State::Closed),
+    (5, "test-triage", State::Exited),
+  ]
+  .into_iter()
+  .map(|(number, name, state)| Chip {
+    number,
+    name: name.to_string(),
+    state,
+    current: number == current,
+  })
+  .collect()
+}
+
+fn attached_sample(screen: &Screen) -> attached::View<'_> {
+  let (screen, after) = screen.shown(false);
+  attached::View {
+    detach_key: "ctrl-]".to_string(),
+    name: "uart-timeout".to_string(),
+    state: State::NeedsInput,
+    alive: true,
+    note: None,
+    running_secs: 708,
+    chips: chips(2),
+    screen,
+    after,
+  }
+}
+
+fn draw_attached(view: &attached::View<'_>, cols: u16, rows: u16) -> (Buffer, Option<(u16, u16)>) {
+  let mut buf = Buffer::empty(Rect::new(0, 0, cols, rows));
+  let cursor = attached::render(view, &Theme::nord(true), &mut buf);
+  (buf, cursor)
+}
+
+#[test]
+fn attached_160x45() {
+  let screen = agent_screen(43, 160);
+  let (buf, cursor) = draw_attached(&attached_sample(&screen), 160, 45);
+  check("attached_160x45.txt", &buf);
+  // The cursor is where the agent has it: in the prompt box, after the text.
+  // Row 41 of the agent's screen is row 42 of the pane, under the top bar.
+  let text = text_of(&buf);
+  let line = text.lines().nth(41).unwrap();
+  let end = line.find("the default").unwrap() + "the default ".len();
+  let column = line[..end].chars().count() as u16;
+  assert_eq!(cursor, Some((column, 41)), "{line}");
+}
+
+#[test]
+fn attached_100x28() {
+  let screen = agent_screen(26, 100);
+  let (buf, _) = draw_attached(&attached_sample(&screen), 100, 28);
+  check("attached_100x28.txt", &buf);
+}
+
+/// A finished agent: its last full-screen view, what it printed on the way
+/// out, no cursor, and bars that say it is read only.
+#[test]
+fn attached_finished() {
+  let mut screen = agent_screen(34, 140);
+  screen
+    .feed(b"\x1b[?1049l\x1b[?25herror: lost the connection to the model\r\ntry again later\r\n");
+  let (shown, after) = screen.shown(true);
+  assert_eq!(
+    after,
+    ["error: lost the connection to the model", "try again later"]
+  );
+  let view = attached::View {
+    name: "test-triage".to_string(),
+    state: State::Exited,
+    alive: false,
+    note: Some("exit code 1".to_string()),
+    chips: chips(5),
+    screen: shown,
+    after,
+    ..attached_sample(&screen)
+  };
+  let (buf, cursor) = draw_attached(&view, 140, 36);
+  check("attached_finished_140x36.txt", &buf);
+  assert_eq!(cursor, None);
+  let text = text_of(&buf);
+  assert!(text.contains("✗ exited · exit code 1"), "{text}");
+  assert!(text.contains("finished, read only"), "{text}");
+  // While it runs, only the live screen is shown.
+  assert!(screen.shown(false).1.is_empty());
+}
+
+#[test]
+fn an_agent_that_hides_its_cursor_gets_none() {
+  let mut screen = agent_screen(43, 160);
+  screen.feed(b"\x1b[?25l");
+  let (_, cursor) = draw_attached(&attached_sample(&screen), 160, 45);
+  assert_eq!(cursor, None);
+}
+
+/// The agent's screen is painted cell for cell: its colours and attributes
+/// pass through, and its default colours become the theme's.
+#[test]
+fn attached_cells_keep_their_colours() {
+  let theme = Theme::nord(true);
+  let screen = agent_screen(43, 160);
+  let (buf, _) = draw_attached(&attached_sample(&screen), 160, 45);
+  let text = text_of(&buf);
+  let cell_at = |needle: &str| {
+    let (y, line) = text
+      .lines()
+      .enumerate()
+      .find(|(_, l)| l.contains(needle))
+      .unwrap_or_else(|| panic!("{needle} is not on the screen:\n{text}"));
+    // Columns, counting a wide character as two.
+    let x: usize = kevin::tui::text::width(&line[..line.find(needle).unwrap()]);
+    &buf[(x as u16, y as u16)]
+  };
+  // Default colours take the theme's.
+  let plain = cell_at("I found two timeouts");
+  assert_eq!((plain.fg, plain.bg), (theme.text, theme.bg));
+  assert!(plain.modifier.is_empty());
+  // Colours by number and by value pass through.
+  assert_eq!(cell_at("✓ Read src/hal").fg, Color::Indexed(2));
+  assert_eq!(cell_at("uart_task.c:88").bg, Color::Indexed(236));
+  assert_eq!(cell_at("#define").fg, Color::Rgb(129, 161, 193));
+  assert_eq!(cell_at("#define").bg, Color::Indexed(236));
+  let question = cell_at("▲ Which one");
+  assert_eq!(question.fg, Color::Indexed(3));
+  assert!(question.modifier.contains(Modifier::BOLD));
+  assert!(cell_at("Read src/hal").modifier.contains(Modifier::DIM));
+  assert!(cell_at("note").modifier.contains(Modifier::ITALIC));
+  assert!(cell_at("link").modifier.contains(Modifier::UNDERLINED));
+  assert!(cell_at("inverse").modifier.contains(Modifier::REVERSED));
+  // A wide character takes two cells. The second stays blank.
+  let wide = cell_at("日本語");
+  assert_eq!(wide.symbol(), "日");
+  let line = text.lines().find(|l| l.contains("日本語")).unwrap();
+  let x = kevin::tui::text::width(&line[..line.find("日本語").unwrap()]) as u16;
+  let y = text.lines().position(|l| l.contains("日本語")).unwrap() as u16;
+  assert_eq!(buf[(x + 1, y)].symbol(), " ");
+  assert_eq!(buf[(x + 2, y)].symbol(), "本");
+
+  // The bars: the attached agent's chip is highlighted, the hint names the keys.
+  let last = text.lines().last().unwrap();
+  assert!(last.contains("2 uart-timeout ▲"), "{last}");
+  assert!(last.ends_with("ctrl-] then 1-5 to jump"), "{last}");
+  let y = buf.area().height - 1;
+  let x = last[..last.find("2 uart-timeout").unwrap()].chars().count() as u16;
+  assert_eq!(buf[(x, y)].bg, theme.selected);
+  assert_eq!(buf[(1, y)].bg, theme.bar);
+  let top = text.lines().next().unwrap();
+  assert!(
+    top.starts_with(" ctrl-] dashboard  │  uart-timeout  ▲ needs input  11:48"),
+    "{top}"
+  );
+  assert!(top.ends_with("agent 2 of 5"), "{top}");
+
+  // Without 24-bit colour an agent's RGB colour becomes one of the 256.
+  let mut buf = Buffer::empty(Rect::new(0, 0, 160, 45));
+  attached::render(&attached_sample(&screen), &Theme::nord(false), &mut buf);
+  let y = text.lines().position(|l| l.contains("#define")).unwrap();
+  let line = text.lines().nth(y).unwrap();
+  let x = line[..line.find("#define").unwrap()].chars().count();
+  assert!(matches!(buf[(x as u16, y as u16)].fg, Color::Indexed(_)));
+}
+
+#[test]
+fn the_attached_view_fits_any_size() {
+  // A screen that is larger or smaller than the pane is cut, not drawn outside.
+  let many: Vec<Chip> = (1..=12)
+    .map(|number| Chip {
+      number,
+      name: format!("a-rather-long-agent-name-{number}"),
+      state: State::Working,
+      current: number == 12,
+    })
+    .collect();
+  for (screen_rows, screen_cols) in [(43, 160), (10, 30), (90, 300)] {
+    let screen = agent_screen(screen_rows, screen_cols);
+    for cols in [100, 101, 139, 160, 300] {
+      for rows in [28, 29, 45, 80] {
+        let mut view = attached_sample(&screen);
+        let _ = draw_attached(&view, cols, rows);
+        view.chips = many.clone();
+        view.after = vec!["a line".to_string(); 100];
+        view.alive = false;
+        let (buf, cursor) = draw_attached(&view, cols, rows);
+        assert_eq!(cursor, None);
+        assert!(text_of(&buf).lines().last().unwrap().contains("read only"));
+      }
+    }
+  }
+  // Too small for any layout: the one line, as on the dashboard.
+  let screen = agent_screen(43, 160);
+  let (buf, cursor) = draw_attached(&attached_sample(&screen), 99, 28);
+  assert!(text_of(&buf).starts_with("kevin: pane too small (99x28)"));
+  assert_eq!(cursor, None);
 }
