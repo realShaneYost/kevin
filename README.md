@@ -64,13 +64,13 @@ The text after `script:` is for the fake agent only. It tells it what to act out
 | `ask:<text>` | prints the text and `? waiting for input`, then waits for a line |
 | `finish` | writes the findings file, then sits at its prompt |
 | `crash:<code>` | exits at once with that code |
-| `heavy:<secs>` | starts a child that keeps one core busy and holds 64 MB |
+| `heavy:<secs>` | starts a child that keeps one core busy and holds 64 MB of memory |
 | `spinner:<secs>` | redraws one cell ten times a second and prints nothing else |
 | `silent:<secs>` | does nothing |
 | `keys:<secs>` | prints every byte it receives, as hex |
 | `paint` | prints colours, text attributes and wide characters |
-| `detach:<secs>` | starts a child in a session of its own |
-| `deaf` | ignores `/exit` and `SIGTERM` from then on |
+| `detach:<secs>` | starts a child in a session of its own that sleeps that long |
+| `deaf` | ignores `/exit`, `SIGTERM` and `SIGHUP` from then on |
 
 ## Keys
 
@@ -84,7 +84,7 @@ The text after `script:` is for the fake agent only. It tells it what to act out
 | Dashboard | `x` | close the selected agent (asks first if it has not finished) |
 | Dashboard | `d` | remove a finished agent's row |
 | Dashboard | `f` | read the selected agent's findings file |
-| Dashboard | `q` | quit (asks first if agents are running) |
+| Dashboard | `q` or `ctrl-c` | quit (asks first if agents are running) |
 | Attached | `ctrl-]` | back to the dashboard |
 | Attached | `ctrl-]` `ctrl-]` | type a `ctrl-]` into the agent |
 | Attached | anything else | goes to the agent |
@@ -173,8 +173,8 @@ Kevin must not send anything anywhere, so this is enforced in several ways.
 
 - **Kevin's own code cannot contain network code.** The crate forbids `unsafe`, so it cannot call the system's socket functions directly, and a clippy rule in `clippy.toml` bans the standard library's network types.
 - **No dependency is a network client.** All 83 crates that are compiled in were searched for network code. The list is in `tools/reviewed-crates.txt`, and `python3 tools/dep_check.py --offline` fails if the compiled set ever differs from it. Without `--offline` the script also asks crates.io and the OSV advisory database about each crate. That is the only thing in this repository that uses the network, it runs only when you run it, and kevin never does.
-- **The built programs are inspected.** A test fails if `kevin` or `fake-agent` can call a name-lookup or datagram function.
-- **Every test runs with the network forbidden.** On macOS each kevin process in the tests runs under `sandbox-exec` with a profile that denies the network. On Linux a test runs kevin under `strace` and fails on any socket that is not a Unix socket. It needs `strace` (`sudo apt install strace`) and fails with that message when it is missing.
+- **The built programs are inspected.** A test lists the system functions `kevin` and `fake-agent` can call, and fails if one of them looks up a host name. On macOS it also fails on the functions that send datagrams.
+- **Every test runs with the network forbidden.** On macOS each kevin process in the tests runs under `sandbox-exec` with a profile that denies the network. On Linux a test runs kevin under `strace` and fails on any socket that is not a Unix socket. It needs `strace` (`sudo apt install strace`) and fails with that message when it is missing. `KEVIN_NO_STRACE=1` skips it, which leaves the rule unchecked on that machine.
 
 To check the real thing yourself in WSL:
 

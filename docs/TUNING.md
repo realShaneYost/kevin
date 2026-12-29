@@ -157,6 +157,6 @@ If something is wrong:
 
 ## 6. The telemetry numbers
 
-- **Output rate** counts the line ends in what the agent sends to its terminal. A full-screen CLI may send few, so the graph reads flat, or many while it redraws, so the graph is noisy. Watch the telemetry view (`t`) while an agent works. If the graph does not follow what the agent is doing, the source can be changed to "screen rows changed" in one place, `src/manager/telemetry.rs`.
+- **Output rate** counts the line ends in what the agent sends to its terminal. A full-screen CLI may send few, so the graph reads flat, or many while it redraws, so the graph is noisy. Watch the telemetry view (`t`) while an agent works. If the graph does not follow what the agent is doing, the count can be changed to "screen rows changed". It is made in one place, the `newlines` counter in `src/manager/screen.rs`.
 - **CPU and memory** are for the agent's process and everything it starts, on this machine. The model's thinking happens on a server, so a thinking agent sits near zero. A jump means it ran something heavy locally. CPU is in percent of one core.
 - **Tokens** are not available. If the CLI prints its token use somewhere on screen, or writes it to a file, note where. That is what a later version would read.

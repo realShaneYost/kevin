@@ -39,7 +39,7 @@ pub fn dump_notes(reply: &Value) -> String {
   );
   let scanned = strings(&reply["scanned"]);
   if scanned.is_empty() {
-    out.push_str("The Screen is empty, so there is nothing for the waiting patterns to look at.\n");
+    out.push_str("The screen is empty, so there is nothing for the waiting patterns to look at.\n");
     return out;
   }
   out.push_str(&format!(

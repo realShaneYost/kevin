@@ -86,3 +86,14 @@ Choices made while building, where the spec was silent. One line each. The large
 - The bottom line says "machine", not "wsl": on the Mac it is the Mac, and under WSL the machine kevin can see is the WSL instance.
 - The dashboard's Telemetry box is one row taller than in M3, for the line with CPU, memory and tokens. Under about 110 columns that line drops its "t full telemetry" hint, which is also in the key hints.
 - The reply to `dump` carries the agent's telemetry numbers. The tests read them there.
+
+## M6
+
+- `kevin dump` prints the agent's screen on stdout and the tuning notes on stderr: the lines the waiting patterns look at, and for each pattern whether it matches. Piping the screen to a file or to `grep` stays clean.
+- When the selected agent needs input, the last row of the Last output box says `enter attach and answer`. The mockup has no such hint. It is the one moment where the next key is not obvious.
+- Every graph spans its full width and is true to time: the right edge is now, the left edge is the start of the window. An agent younger than the window leaves the left part empty. Before this, a young agent's few values were drawn at the left edge of a mostly empty chart, under a time axis that did not match them.
+- The charts in the telemetry view grow with the pane, up to half the height of their box. A fixed twelve rows left most of a tall pane empty.
+- The Nord pass was done on pictures rendered from the same cell buffers the tests compare, not in a terminal. The colours of spec 13.5 are in use where it names them. How they look in a real terminal still has to be judged by eye.
+- Idle cost, measured on the Mac with two silent agents: the manager used 0.2 seconds of CPU in 20 seconds, about 1% of one core, and 11 MB of memory.
+- `q` asks before quitting while any agent process is alive, including the second or so in which a finished agent is being closed.
+- README and TUNING.md name the real agent CLI's commands only where the spec gives them (`devin-fed mcp add kevin -- kevin mcp`, the `agent_args` example). Everything about how that CLI behaves is written as a thing to check, because it could not be run here.
