@@ -106,7 +106,8 @@ impl Canvas<'_> {
   /// Draws values as bars that grow from the bottom of the area, one cell
   /// wide each, with the newest at the right edge. `top` is the value a bar
   /// of full height stands for. A zero is a thin line in the border colour,
-  /// so the time that is covered stays visible.
+  /// so the time that is covered stays visible. A `NAN` is time without a
+  /// value and stays empty.
   pub fn bars(&mut self, area: Rect, values: &[f64], top: f64, color: Color) {
     let area = area.intersection(*self.buf.area());
     if area.is_empty() {
@@ -118,7 +119,10 @@ impl Canvas<'_> {
     let top = if top > 0.0 { top } else { 1.0 };
     for (i, value) in values.iter().enumerate() {
       let x = left + i as u16;
-      if *value <= 0.0 || value.is_nan() {
+      if value.is_nan() {
+        continue;
+      }
+      if *value <= 0.0 {
         let rule = Style::new().fg(self.theme.border);
         self.buf.set_stringn(x, area.bottom() - 1, "▁", 1, rule);
         continue;

@@ -7,7 +7,7 @@ use ratatui_core::style::{Modifier, Style};
 
 use crate::manager::findings::Item;
 use crate::manager::status::State;
-use crate::manager::telemetry::{Stats, TEN_MINUTES};
+use crate::manager::telemetry::{Stats, TEN_MINUTES, columns};
 use crate::paths::clock_span;
 use crate::tui::canvas::Canvas;
 use crate::tui::text::{bytes, clean, count, percent, rough_span, width, wrap};
@@ -446,15 +446,9 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
     if let Some(text) = [both, now].iter().find(|text| fits(text)) {
       c.put_right(inner.right(), inner.y, text, c.dim());
     }
-    // One bar for each ten seconds when there is room for sixty. Otherwise
-    // each bar covers more, counted back from now.
-    let per = TEN_MINUTES.div_ceil(room as usize);
-    let mut bars: Vec<f64> = d
-      .rate
-      .rchunks(per)
-      .map(|group| group.iter().copied().fold(0.0, f64::max))
-      .collect();
-    bars.reverse();
+    // The whole width is the ten minutes. With less room than sixty
+    // columns, a column covers more than one ten-second bucket.
+    let bars = columns(&d.rate, TEN_MINUTES, room as usize);
     let top = bars.iter().copied().fold(1.0, f64::max);
     c.bars(Rect::new(x, inner.y + 1, room, 2), &bars, top, theme.title);
   }
@@ -526,7 +520,26 @@ fn last_output(c: &mut Canvas<'_>, view: &View, area: Rect) {
     );
     return;
   }
-  let first = used.saturating_sub(inner.height as usize);
+  // An agent that waits gets a hint on the box's last row: the answer is
+  // one key away.
+  let asking = d.state == State::NeedsInput && inner.height >= 4;
+  let rows = if asking {
+    inner.height - 2
+  } else {
+    inner.height
+  };
+  if asking {
+    let y = inner.bottom() - 1;
+    let used = c.put(inner.x, y, "enter", 5, c.key()) + 1;
+    c.put(
+      inner.x + used,
+      y,
+      "attach and answer",
+      inner.width - used,
+      c.text(),
+    );
+  }
+  let first = used.saturating_sub(rows as usize);
   for (i, (line, waiting)) in d.screen[first..used].iter().enumerate() {
     let style = if *waiting && d.state == State::NeedsInput {
       Style::new().fg(theme.warn)

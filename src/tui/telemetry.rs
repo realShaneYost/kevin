@@ -11,7 +11,7 @@ use ratatui_core::style::{Color, Modifier, Style};
 
 use crate::manager::sampler::Machine;
 use crate::manager::status::State;
-use crate::manager::telemetry::{Series, Stats, Window, fit_columns};
+use crate::manager::telemetry::{Series, Stats, TEN_MINUTES, Window, columns};
 use crate::paths::clock_span;
 use crate::tui::canvas::Canvas;
 use crate::tui::text::{bytes, clean, count, percent, rough_span, width};
@@ -73,6 +73,9 @@ pub struct Detail {
   pub window: Window,
   /// The values of the window.
   pub series: Series,
+  /// How many values the window holds when it is full. An agent younger
+  /// than the window has fewer, and its charts start part of the way in.
+  pub slots: usize,
   /// The clock times at the left and the right edge of the charts.
   pub from_clock: String,
   pub to_clock: String,
@@ -365,7 +368,7 @@ fn graph(
   let room = total.saturating_sub(number_width);
   // In a narrow column the number matters more than the graph.
   if room >= 4 {
-    let fitted = fit_columns(values, room as usize);
+    let fitted = columns(values, TEN_MINUTES, room as usize);
     c.bars(Rect::new(x, y, room, 1), &fitted, top, color);
   }
   if let Some((text, _, style)) = number {
@@ -380,17 +383,6 @@ fn window_label(d: &Detail) -> String {
     Window::Hour => format!("{}, last hour", d.name),
     Window::SinceStart => format!("{}, since start ({})", d.name, clock_span(d.running_secs)),
   }
-}
-
-/// Values spread over exactly this many columns: the highest of each group
-/// when there are more values than columns, repeated when there are fewer.
-fn spread(values: &[f64], columns: usize) -> Vec<f64> {
-  if values.is_empty() || values.len() >= columns {
-    return fit_columns(values, columns);
-  }
-  (0..columns)
-    .map(|i| values[i * values.len() / columns])
-    .collect()
 }
 
 fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
@@ -459,7 +451,7 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
   if above_facts < 5 {
     return;
   }
-  let chart_height = (above_facts - 3).min(12);
+  let chart_height = (above_facts - 3).min((inner.height / 2).max(12));
   let charts = if inner.width >= 120 { 4 } else { 3 };
   let gap = 3;
   let chart_width = (inner.width - gap * (charts - 1)) / charts;
@@ -539,7 +531,12 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
       &now,
       Style::new().fg(colour).add_modifier(Modifier::BOLD),
     );
-    c.bars(plot, &spread(values, chart_width as usize), top, colour);
+    c.bars(
+      plot,
+      &columns(values, d.slots, chart_width as usize),
+      top,
+      colour,
+    );
     if values.is_empty() {
       // An empty chart still shows where its floor is.
       let rule = "▁".repeat(chart_width as usize);

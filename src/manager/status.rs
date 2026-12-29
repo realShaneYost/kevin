@@ -224,6 +224,24 @@ impl Patterns {
     self.matches_lines(&lines)
   }
 
+  /// How many lines from the bottom of the Screen the patterns look at.
+  pub fn scan_lines(&self) -> usize {
+    self.scan_lines
+  }
+
+  /// Each pattern as written in the config, and whether it matches one of
+  /// these lines. This is what `kevin dump` prints for tuning.
+  pub fn report(&self, lines: &[String]) -> Vec<(String, bool)> {
+    self
+      .list
+      .iter()
+      .map(|re| {
+        let hit = lines.iter().any(|line| re.is_match(line));
+        (re.as_str().to_string(), hit)
+      })
+      .collect()
+  }
+
   pub fn matches_lines(&self, lines: &[String]) -> bool {
     lines
       .iter()

@@ -55,13 +55,9 @@ pub fn run(command: Command, loaded: &Loaded) -> i32 {
     }
     Command::Send { name, text } => call(Op::Send { name, text }).map(|_| String::new()),
     Command::Dump { name } => call(Op::Dump { name }).map(|r| {
-      let lines: Vec<&str> = r["lines"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-      lines.join("\n")
+      // The notes go to stderr, so `kevin dump x > file` saves the Screen alone.
+      eprint!("{}", report::dump_notes(&r));
+      report::strings(&r["lines"]).join("\n")
     }),
     other => Err(format!("{other:?} is not a client command")),
   };

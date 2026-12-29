@@ -16,6 +16,56 @@ fn state_of(value: &Value) -> Option<State> {
 }
 
 /// The reply to a successful `spawn`.
+/// The strings of a JSON list. Anything else in it is left out.
+pub fn strings(value: &Value) -> Vec<&str> {
+  value
+    .as_array()
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    .collect()
+}
+
+/// What `kevin dump` adds to the Screen text: the agent's state, the lines
+/// the waiting patterns look at, and what each pattern makes of them. It is
+/// what a person needs to fill in `status.waiting_patterns`.
+pub fn dump_notes(reply: &Value) -> String {
+  let state = state_of(reply).map_or("?", |s| s.word());
+  let mut out = format!(
+    "--- {}: {state}, screen {}x{} ---\n",
+    text_of(reply, "name"),
+    reply["cols"].as_u64().unwrap_or(0),
+    reply["rows"].as_u64().unwrap_or(0),
+  );
+  let scanned = strings(&reply["scanned"]);
+  if scanned.is_empty() {
+    out.push_str("The Screen is empty, so there is nothing for the waiting patterns to look at.\n");
+    return out;
+  }
+  out.push_str(&format!(
+    "The waiting patterns look at these lines (the last {} that are not empty):\n",
+    scanned.len()
+  ));
+  for line in &scanned {
+    out.push_str(&format!("  | {line}\n"));
+  }
+  let patterns = reply["patterns"].as_array().cloned().unwrap_or_default();
+  if patterns.is_empty() {
+    out.push_str(
+      "No waiting patterns are set (status.waiting_patterns in the config). docs/TUNING.md says how to write them.\n",
+    );
+  }
+  for pattern in &patterns {
+    let verdict = if pattern["matches"].as_bool() == Some(true) {
+      "matches "
+    } else {
+      "no match"
+    };
+    out.push_str(&format!("  {verdict}  {}\n", text_of(pattern, "pattern")));
+  }
+  out
+}
+
 pub fn spawned(reply: &Value) -> String {
   let agent = &reply["agent"];
   let mut out = format!(

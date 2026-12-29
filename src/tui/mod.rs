@@ -27,7 +27,7 @@ use crate::error::{Context, Result};
 use crate::fail;
 use crate::manager::agent::Agent;
 use crate::manager::status::State;
-use crate::manager::telemetry::Window;
+use crate::manager::telemetry::{FINE_BUCKETS, TEN_MINUTES, Window};
 use crate::manager::{Event, Manager, findings};
 use crate::paths;
 use crate::tui::attached::Chip;
@@ -254,11 +254,19 @@ impl Tui {
       let since_end = a
         .ended
         .map_or(0, |ended| now.saturating_sub(ended).as_secs());
+      // A full window, in values and in seconds. "Since start" is as long
+      // as the agent has run.
+      let (slots, span) = match self.window {
+        Window::TenMinutes => (TEN_MINUTES, 600),
+        Window::Hour => (FINE_BUCKETS, 3600),
+        Window::SinceStart => (series.rate.len(), series.secs),
+      };
       telemetry::Detail {
         name: a.name.clone(),
         alive: a.alive(),
         window: self.window,
-        from_clock: paths::clock_hm_ago(since_end + series.secs),
+        slots,
+        from_clock: paths::clock_hm_ago(since_end + span),
         to_clock: a.ended_clock.clone().unwrap_or("now".to_string()),
         series,
         stats: a.telemetry.stats(),

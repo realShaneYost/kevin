@@ -314,17 +314,27 @@ impl History {
   }
 }
 
-/// Fits values to a number of columns. With more values than columns, each
-/// column shows the highest of its share, so a short burst stays visible.
-pub fn fit_columns(values: &[f64], columns: usize) -> Vec<f64> {
-  if columns == 0 || values.len() <= columns {
-    return values.to_vec();
+/// Lays values out over the columns of a graph that covers `slots` equal
+/// stretches of time, with the newest at the right.
+///
+/// The values are the last of those stretches. An agent younger than the
+/// graph leaves the columns on the left without a value (`NAN`), so the
+/// graph stays true to time. A column that covers several values shows the
+/// highest, so a short burst stays visible.
+pub fn columns(values: &[f64], slots: usize, columns: usize) -> Vec<f64> {
+  let slots = slots.max(values.len());
+  if slots == 0 {
+    return vec![f64::NAN; columns];
   }
+  let missing = slots - values.len();
   (0..columns)
     .map(|i| {
-      let from = i * values.len() / columns;
-      let to = ((i + 1) * values.len() / columns).max(from + 1);
-      values[from..to].iter().copied().fold(0.0, f64::max)
+      let from = i * slots / columns;
+      let to = ((i + 1) * slots / columns).clamp(from + 1, slots);
+      (from..to)
+        .filter(|slot| *slot >= missing)
+        .map(|slot| values[slot - missing])
+        .fold(f64::NAN, f64::max)
     })
     .collect()
 }
@@ -442,17 +452,42 @@ mod tests {
     assert_eq!(s.tokens, None);
   }
 
+  /// For comparing columns in a test: `NAN` is written as -1.
+  fn shown(values: Vec<f64>) -> Vec<f64> {
+    values
+      .into_iter()
+      .map(|v| if v.is_nan() { -1.0 } else { v })
+      .collect()
+  }
+
   #[test]
-  fn more_values_than_columns_keep_their_peaks() {
-    assert_eq!(fit_columns(&[1.0, 2.0, 3.0], 5), [1.0, 2.0, 3.0]);
-    assert_eq!(fit_columns(&[1.0, 9.0, 3.0, 4.0], 2), [9.0, 4.0]);
-    assert_eq!(fit_columns(&[1.0, 2.0, 3.0, 4.0, 5.0], 2), [2.0, 5.0]);
-    assert_eq!(fit_columns(&[], 4), Vec::<f64>::new());
-    assert_eq!(fit_columns(&[1.0, 2.0], 0), [1.0, 2.0]);
+  fn a_graph_is_true_to_time() {
+    // As many columns as stretches of time: one each.
+    assert_eq!(shown(columns(&[1.0, 2.0, 3.0], 3, 3)), [1.0, 2.0, 3.0]);
+    // A young agent: its values are the newest, at the right.
+    assert_eq!(
+      shown(columns(&[1.0, 2.0, 3.0], 6, 6)),
+      [-1.0, -1.0, -1.0, 1.0, 2.0, 3.0]
+    );
+    // Fewer columns than values: each column shows the highest of its share.
+    assert_eq!(shown(columns(&[1.0, 9.0, 3.0, 4.0], 4, 2)), [9.0, 4.0]);
+    assert_eq!(shown(columns(&[1.0, 2.0, 3.0, 4.0, 5.0], 5, 2)), [2.0, 5.0]);
+    assert_eq!(shown(columns(&[5.0, 6.0], 8, 4)), [-1.0, -1.0, -1.0, 6.0]);
+    // More columns than values: each value is as wide as its share.
+    assert_eq!(shown(columns(&[1.0, 2.0], 2, 4)), [1.0, 1.0, 2.0, 2.0]);
+    assert_eq!(shown(columns(&[7.0], 2, 4)), [-1.0, -1.0, 7.0, 7.0]);
+    // Nothing to show, and no room to show it in.
+    assert_eq!(shown(columns(&[], 60, 3)), [-1.0, -1.0, -1.0]);
+    assert_eq!(shown(columns(&[], 0, 2)), [-1.0, -1.0]);
+    assert_eq!(columns(&[1.0, 2.0], 2, 0), Vec::<f64>::new());
+    // More values than the graph is said to cover: all of them are shown.
+    assert_eq!(shown(columns(&[1.0, 2.0, 3.0], 2, 3)), [1.0, 2.0, 3.0]);
+    // A single burst in an hour stays visible in a narrow graph.
     let many: Vec<f64> = (0..360).map(|i| if i == 200 { 7.0 } else { 0.0 }).collect();
-    let fitted = fit_columns(&many, 55);
+    let fitted = columns(&many, 360, 55);
     assert_eq!(fitted.len(), 55);
     assert_eq!(fitted.iter().filter(|v| **v == 7.0).count(), 1);
+    assert_eq!(fitted.iter().filter(|v| **v == 0.0).count(), 54);
   }
 
   #[test]

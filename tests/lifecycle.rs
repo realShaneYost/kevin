@@ -421,6 +421,49 @@ fn dump_and_list_json() {
   );
 }
 
+/// `kevin dump` is the tool for filling in the waiting patterns: it shows
+/// the lines the patterns look at and what each pattern makes of them.
+#[test]
+fn dump_shows_what_the_waiting_patterns_see() {
+  let kevin = Kevin::start_with(&[(
+    "status.waiting_patterns",
+    r"['\? waiting for input', '\(y/n\)']",
+  )]);
+  kevin.spawn_agent("asker", "ask:Overwrite the note?");
+  kevin.wait_state("asker", State::NeedsInput, SOON);
+  let out = kevin.run(&["dump", "asker"]);
+  assert!(out.status.success());
+  let (screen, notes) = (
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr),
+  );
+  // The Screen alone on stdout, so it can be saved to a file.
+  assert!(screen.contains("Overwrite the note?"), "{screen}");
+  assert!(!screen.contains("---"), "{screen}");
+  for want in [
+    "--- asker: needs input, screen 120x40 ---",
+    "The waiting patterns look at these lines (the last 6 that are not empty):",
+    "  | Overwrite the note?",
+    "  | ? waiting for input",
+    r"  matches   \? waiting for input",
+    r"  no match  \(y/n\)",
+  ] {
+    assert!(notes.contains(want), "{want:?} is missing:\n{notes}");
+  }
+
+  // Without patterns it says where to put them.
+  let bare = Kevin::start_with(&[("status.waiting_patterns", "[]")]);
+  bare.spawn_agent("asker", "ask:Overwrite the note?");
+  bare.wait_screen("asker", "? waiting for input", SOON);
+  let out = bare.run(&["dump", "asker"]);
+  let notes = String::from_utf8_lossy(&out.stderr);
+  assert!(
+    notes.contains("No waiting patterns are set (status.waiting_patterns in the config)"),
+    "{notes}"
+  );
+  assert!(notes.contains("  | ? waiting for input"), "{notes}");
+}
+
 /// M3 "done when": a `work,ask,work,finish` agent, answered with `kevin
 /// send`, shows working, needs input, working, done, then closes itself,
 /// with no leftover processes.

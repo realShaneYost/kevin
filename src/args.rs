@@ -13,7 +13,7 @@ Usage:
   kevin result <name>
   kevin close <name>
   kevin send <name> <text> write text to an agent's terminal (tests and scripting)
-  kevin dump <name>        print an agent's current Screen as plain text
+  kevin dump <name>        print an agent's current Screen as plain text (for tuning patterns)
   kevin doctor             check config, socket, agent_cmd on PATH, findings dir writable
 
 Options:

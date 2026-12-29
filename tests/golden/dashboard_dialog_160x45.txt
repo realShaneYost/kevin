@@ -12,7 +12,7 @@
 │ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
 │     Compare build flags across targets                ││ last output                                 output, lines/min, last 10 min          0 now · peak 30 │
 │                                                       ││ ended                                                                                            █  │
-│ ✗ 5 test-triage                       exited     9:20 ││                                                                                                  █▃ │
+│ ✗ 5 test-triage                       exited     9:20 ││                                                                                                 ▆█▃ │
 │     Triage the failing unit tests                     ││ cpu peak 80% · mem peak 655 MB · tokens not available yet                          t full telemetry │
 ╰───────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ Findings ─────────────────────────────────────────────╮╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮

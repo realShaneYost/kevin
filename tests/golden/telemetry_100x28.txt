@@ -2,8 +2,8 @@
 ╭ All agents (5) ──────────────────────────────────────────────────────────────────────────────────╮
 │   agent           state         last output waiting  lines/min        cpu         mem            │
 │ ▲ uart-timeout    needs input   3:10 ago    3:10     ▇▇▇███▇▇▇▇▅▁▁▁▁  ▅▅▄▁ 3%     ▄▅▆▇▇█ 212 MB  │
-│ ● journal-cleanup working       0:02 ago    –        ▁▁▁▂▂▃▃▄▅▅▆▆▇▇█  ▁▁▁▁ 12%    ▅▆▆▇▇█ 188 MB  │
-│ ◌ doc-survey      quiet         0:24 ago    –                ▁▁▁▁▃█▅  ▁▁▁▁ 6%     ▆▆▆▆▇█ 164 MB  │
+│ ● journal-cleanup working       0:02 ago    –                ▁▁▃▄▅▇█    ▁▁ 12%       ▅▇█ 188 MB  │
+│ ◌ doc-survey      quiet         0:24 ago    –                     ▁█     ▁ 6%          █ 164 MB  │
 │ ✓ build-flags     done 17:42    –           –        2026-12-28-bui…  –           peak 240 MB    │
 │ ✗ test-triage     exited 16:10  –           –        2026-12-28-tes…  –           peak 655 MB    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

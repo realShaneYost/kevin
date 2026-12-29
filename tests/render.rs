@@ -694,6 +694,7 @@ fn telemetry_sample() -> telemetry::View {
       name: "uart-timeout".to_string(),
       alive: true,
       window: Window::SinceStart,
+      slots: 12,
       series: Series {
         rate: minutes([
           20.0, 28.0, 35.0, 41.0, 38.0, 30.0, 33.0, 25.0, 8.0, 0.0, 0.0, 0.0,
@@ -761,11 +762,23 @@ fn telemetry_of_a_finished_agent() {
   detail.name = "test-triage".to_string();
   detail.alive = false;
   detail.window = Window::Hour;
+  detail.slots = 360;
+  // It ran for nine minutes and twenty seconds, so its values fill only
+  // the right end of an hour.
+  detail.series = Series {
+    rate: (0..56).map(|i| (6 + (i * 5) % 31) as f64).collect(),
+    cpu: (0..56).map(|i| (20 + (i * 13) % 60) as f64).collect(),
+    rss: rising(120.0 * MB as f64, 655.0 * MB as f64, 0)[4..].to_vec(),
+    secs: 560,
+  };
   detail.to_clock = "16:10".to_string();
-  detail.from_clock = "16:01".to_string();
+  detail.from_clock = "15:10".to_string();
   detail.waiting_secs = None;
   detail.running_secs = 560;
-  detail.stats = view.rows[4].stats.clone();
+  detail.stats = Stats {
+    rss_start: Some(120 * MB),
+    ..view.rows[4].stats.clone()
+  };
   let buf = draw_telemetry(&view, 140, 36);
   check("telemetry_finished_140x36.txt", &buf);
   let text = text_of(&buf);

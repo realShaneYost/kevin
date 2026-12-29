@@ -1,0 +1,236 @@
+# kevin
+
+`kevin` runs in its own terminal pane and looks after background coding-agent sessions. It starts each agent CLI as a separate process in a pseudo-terminal that it owns, shows them all in a dashboard, lets you attach to one to answer a question, and closes them when they are done.
+
+Your main agent session talks to it through three MCP tools: `spawn_agent`, `list_agents` and `get_result`. Results come back as markdown findings files in your notes vault.
+
+- One binary, built with cargo alone.
+- **No network.** Kevin talks over one Unix socket on this machine and makes no network calls. See [No network](#no-network) for how that is enforced and how to check it yourself.
+- Linux (including WSL2) and macOS.
+
+The design is in [docs/DESIGN.md](docs/DESIGN.md). Pictures of the three views are in [docs/mockups/](docs/mockups/).
+
+## Build
+
+You need a Rust toolchain, 1.95 or newer (`rustup update stable`). Nothing else.
+
+```sh
+git clone <the repository URL> kevin
+cd kevin
+cargo build --release --locked
+```
+
+This builds two programs in `target/release/`:
+
+- `kevin`
+- `fake-agent`, a stand-in for a real agent CLI. It is what kevin is tested against.
+
+The first build downloads the crates listed in `Cargo.lock` from crates.io. That is cargo, at build time. `--locked` makes cargo use exactly the versions that were reviewed.
+
+## Quick start, with the fake agent
+
+This works on any machine, with no agent CLI installed. Use two terminal panes, both in the repository directory. The pane for kevin must be at least 100 columns by 28 rows.
+
+**Pane 1**, the manager:
+
+```sh
+./target/release/kevin --config kevin.dev.toml
+```
+
+You see the dashboard with "No agents yet."
+
+**Pane 2**, any shell:
+
+```sh
+./target/release/kevin spawn --name demo "Check the UART notes. script: work:4,ask:Which one?,work:3,finish"
+```
+
+Then, in pane 1:
+
+1. A row `demo` appears and shows `working`.
+2. After a few seconds it turns yellow: `▲ needs input`. The Last output box shows its question.
+3. Press `enter`. The agent's own screen fills the pane. Type an answer and press Enter.
+4. Press `ctrl-]`. You are back on the dashboard and the agent carries on.
+5. It writes its findings file, shows `done`, and closes itself. Press `f` to read the findings.
+6. Press `t` for the telemetry view, `esc` to come back, `q` to quit.
+
+`kevin.dev.toml` points kevin at the fake agent. Started without a config file, kevin looks for `devin-fed`, and says so on its bottom line if it is not installed.
+
+The text after `script:` is for the fake agent only. It tells it what to act out:
+
+| Step | What the fake agent does |
+|---|---|
+| `work:<secs>` | prints a line every half second |
+| `ask:<text>` | prints the text and `? waiting for input`, then waits for a line |
+| `finish` | writes the findings file, then sits at its prompt |
+| `crash:<code>` | exits at once with that code |
+| `heavy:<secs>` | starts a child that keeps one core busy and holds 64 MB |
+| `spinner:<secs>` | redraws one cell ten times a second and prints nothing else |
+| `silent:<secs>` | does nothing |
+| `keys:<secs>` | prints every byte it receives, as hex |
+| `paint` | prints colours, text attributes and wide characters |
+| `detach:<secs>` | starts a child in a session of its own |
+| `deaf` | ignores `/exit` and `SIGTERM` from then on |
+
+## Keys
+
+| Where | Key | What it does |
+|---|---|---|
+| Dashboard | `↑` `↓` or `k` `j` | select an agent |
+| Dashboard | `enter` | attach to the selected agent |
+| Dashboard | `1` to `9` | attach to the agent with that number |
+| Dashboard | `t` | telemetry view |
+| Dashboard | `n` | new agent, from a one-line task |
+| Dashboard | `x` | close the selected agent (asks first if it has not finished) |
+| Dashboard | `d` | remove a finished agent's row |
+| Dashboard | `f` | read the selected agent's findings file |
+| Dashboard | `q` | quit (asks first if agents are running) |
+| Attached | `ctrl-]` | back to the dashboard |
+| Attached | `ctrl-]` `ctrl-]` | type a `ctrl-]` into the agent |
+| Attached | anything else | goes to the agent |
+| Telemetry | `↑` `↓` | select a row |
+| Telemetry | `enter` | attach |
+| Telemetry | `s` | change the order: waiting, state, name, cpu |
+| Telemetry | `w` | change the time the charts cover: 10 minutes, 1 hour, since start |
+| Telemetry | `esc` | back to the dashboard |
+
+While attached, kevin keeps only the detach key for itself. `ctrl-c`, `esc`, `ctrl-n` and the rest belong to the agent. To switch agents, press `ctrl-]` and then the other agent's number.
+
+A finished agent can be attached too. Its last screen is shown, and nothing you type goes anywhere.
+
+## Commands
+
+```text
+kevin                    start the manager in this terminal
+kevin mcp                run as the MCP server the agent CLI starts
+kevin spawn [--name N] [--claim PATH]... <task...>
+kevin list [--json]
+kevin result <name>
+kevin close <name>
+kevin send <name> <text> type text into an agent's terminal
+kevin dump <name>        print an agent's screen as plain text
+kevin doctor             check the setup
+```
+
+`spawn`, `list`, `result`, `close` and `send` use the same socket as the MCP tools. If MCP is ever unavailable, the main session can run them as shell commands.
+
+`--config <path>` comes before the command: `kevin --config ~/notes/kevin.toml list`.
+
+## Setting up on the work machine
+
+1. Clone and build as above. Put `kevin` on your `PATH`, for example `install -m 755 target/release/kevin ~/.local/bin/`.
+2. In the vault root, create `kevin.toml`:
+
+   ```toml
+   launch_dir = "~/notes"
+   agent_cmd = "devin-fed"
+   ```
+
+   Every other key has a default. [kevin.example.toml](kevin.example.toml) lists them all.
+3. Run `kevin doctor` in the vault root. It checks the config, that `agent_cmd` is on `PATH`, that the findings directory can be written, and that kevin can open a pseudo-terminal and read the process table on this machine. It changes nothing.
+4. Register the MCP server, from the vault root: `devin-fed mcp add kevin -- kevin mcp`. Start the main session from that same folder.
+5. Split a pane and run `kevin` there, from the vault root.
+6. Start a new main session and ask it to "use the list agents tool". It should report no agents. The dashboard's bottom line changes to `● mcp shim up`.
+7. Ask it to start a small agent, such as "read today's journal entry and write a two-line summary as your findings". Watch the row appear. Attach to it. Detach.
+8. Fill in the waiting patterns, so that an agent that asks a question shows as `needs input`. [docs/TUNING.md](docs/TUNING.md) walks through it, along with the other things to check on the first day.
+
+Kevin does not choose the agents' permission mode. `agent_args` in the config is passed to every agent, and it is empty by default, so agents ask before risky actions and show up as needing input.
+
+## Configuration
+
+Kevin uses the first file it finds: `--config <path>`, then `./kevin.toml`, then `~/.config/kevin/config.toml`. Without one it uses the defaults. [kevin.example.toml](kevin.example.toml) has every key with its default and a short note.
+
+Patterns in `status.waiting_patterns` are regular expressions in the usual Rust syntax, with one limit: `\w`, `\d`, `\s` and case-insensitive matching cover ASCII only, and there are no Unicode classes such as `\p{L}`.
+
+## What the states mean
+
+| Glyph | State | Meaning |
+|---|---|---|
+| `·` | starting | started, no output yet |
+| `●` | working | its screen is changing |
+| `◌` | quiet | its screen has not changed for `quiet_after_secs` |
+| `▲` | needs input | its screen is still and a waiting pattern matches |
+| `✓` | done | its findings file is finished |
+| `✓` | closed | done, and its process has ended |
+| `✗` | exited | its process ended without finished findings |
+| `✗` | failed | it could not be started |
+
+## Files kevin writes
+
+| Path | What |
+|---|---|
+| `~/.kevin/kevin.sock` | the Unix socket. Only your user can open it |
+| `~/.kevin/kevin.log` | the log |
+| `~/.kevin/tasks/` | the task text given to each agent |
+| `~/.kevin/pty/` | each agent's raw terminal output, only with `debug.record_pty = true` |
+| `<launch_dir>/agents/findings/` | created if missing. The agents write their findings files here |
+
+`KEVIN_HOME` moves `~/.kevin`. `KEVIN_SOCKET` moves the socket alone.
+
+## No network
+
+Kevin must not send anything anywhere, so this is enforced in several ways.
+
+- **Kevin's own code cannot contain network code.** The crate forbids `unsafe`, so it cannot call the system's socket functions directly, and a clippy rule in `clippy.toml` bans the standard library's network types.
+- **No dependency is a network client.** All 83 crates that are compiled in were searched for network code. The list is in `tools/reviewed-crates.txt`, and `python3 tools/dep_check.py --offline` fails if the compiled set ever differs from it. Without `--offline` the script also asks crates.io and the OSV advisory database about each crate. That is the only thing in this repository that uses the network, it runs only when you run it, and kevin never does.
+- **The built programs are inspected.** A test fails if `kevin` or `fake-agent` can call a name-lookup or datagram function.
+- **Every test runs with the network forbidden.** On macOS each kevin process in the tests runs under `sandbox-exec` with a profile that denies the network. On Linux a test runs kevin under `strace` and fails on any socket that is not a Unix socket. It needs `strace` (`sudo apt install strace`) and fails with that message when it is missing.
+
+To check the real thing yourself in WSL:
+
+```sh
+strace -f -e trace=network -o kevin.trace kevin
+```
+
+Use kevin for a while, quit, then:
+
+```sh
+grep 'socket(' kevin.trace | grep -v AF_UNIX
+```
+
+With the fake agent this prints nothing. With a real agent CLI it prints the agent's own connections, because `-f` follows the processes kevin starts. Each line begins with a process id, and the manager's own id is the first one in the file:
+
+```sh
+manager=$(head -1 kevin.trace | cut -d' ' -f1)
+grep "^$manager " kevin.trace | grep 'socket(' | grep -v AF_UNIX
+```
+
+That prints nothing, whatever the agents do. A quicker look on either system, while kevin runs: `lsof -a -i -p $(pgrep -o -x kevin)` lists the manager's internet sockets, and lists none.
+
+The "telemetry" view is a display on this machine. The numbers come from the local process table, are drawn, and are not stored or sent.
+
+## Tests
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+The tests start real managers and real fake agents in temporary directories, including the terminal UI inside a pseudo-terminal the test owns. The lifecycle tests check after each close and each shutdown that no process is left behind.
+
+The pictures of the three views in `tests/golden/` are plain text. After a deliberate change to a layout, rewrite them with `KEVIN_UPDATE_GOLDEN=1 cargo test --test render` and read the diff.
+
+## Not in this version
+
+- **Scrolling back** in the attached view. The agent CLI's own scrolling works as usual.
+- **Token counts.** The views have a place for them and say "not available yet".
+- **Locking of notes.** `--claim` only warns when two agents name the same path.
+- **Running without its pane.** Closing kevin's pane closes its agents.
+- **Keys from the newer keyboard protocols.** `shift-enter` reaches the agent as a plain Enter. `alt-enter` and `ctrl-j` pass through as they are.
+- **The mouse** is not passed to agents. Selecting text with your terminal's own mouse selection works in every view.
+
+## When something is wrong
+
+| What you see | What to do |
+|---|---|
+| `kevin is not running` | Start `kevin` in a pane. Clients find it through `~/.kevin/kevin.sock` |
+| `agent_cmd "…" was not found on PATH` | The message names the config the manager runs on. Usually the manager was started without `--config`, or from another directory than the one with `kevin.toml` |
+| `kevin: pane too small` | Make the pane at least 100 by 28 |
+| An agent that asks a question shows `quiet` | The waiting patterns are not filled in yet: [docs/TUNING.md](docs/TUNING.md) |
+| An agent's screen looks wrong when attached | Turn on `debug.record_pty`, repeat it, and keep the file from `~/.kevin/pty/`. `kevin dump <name>` shows what kevin thinks is on the screen |
+| Anything else | `~/.kevin/kevin.log`, and `kevin doctor` |
+
+## License
+
+MIT. See [LICENSE](LICENSE).

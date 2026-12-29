@@ -651,8 +651,23 @@ impl Manager {
         None => ipc::error(format!("No agent named {name}. {}", self.known_agents())),
         Some(agent) => {
           let (rows, cols) = agent.screen.size();
+          // What the waiting patterns look at, and what each one makes of it.
+          let scanned = agent.shown_tail(self.patterns.scan_lines());
+          let patterns: Vec<Value> = self
+            .patterns
+            .report(&scanned)
+            .into_iter()
+            .map(|(pattern, matches)| json!({"pattern": pattern, "matches": matches}))
+            .collect();
           json!({
-            "ok": true, "state": agent.state(), "rows": rows, "cols": cols, "lines": agent.shown_lines(),
+            "ok": true,
+            "name": agent.name,
+            "state": agent.state(),
+            "rows": rows,
+            "cols": cols,
+            "lines": agent.shown_lines(),
+            "scanned": scanned,
+            "patterns": patterns,
             "telemetry": agent.telemetry.stats(),
           })
         }

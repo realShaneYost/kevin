@@ -9,8 +9,8 @@
 │ ◌ 3 doc-survey          quiet     1:05 │╰────────────────────────────────────────────────────────╯
 │     Survey the Qt model/view notes fo… │╭ Telemetry ─────────────────────────────────────────────╮
 │                                        ││ last output       waiting on you    lines/min    0 now │
-│ ✓ 4 build-flags          done     7:31 ││ 3:10 ago          3:10                 ▆▆▇▇██▆▆▆▇▂     │
-│     Compare build flags across targets ││                   ▲ needs an answer    ███████████▁▁▁▁ │
+│ ✓ 4 build-flags          done     7:31 ││ 3:10 ago          3:10              ▃▆▆▇▇█▅█▆▆▆▇▂      │
+│     Compare build flags across targets ││                   ▲ needs an answer █████████████▁▁▁▁▁ │
 │                                        ││ cpu 3% · mem 212 MB · tokens not available yet         │
 │ ✗ 5 test-triage        exited     9:20 │╰────────────────────────────────────────────────────────╯
 │     Triage the failing unit tests      │╭ Last output ───────────────────────────────────────────╮
@@ -22,7 +22,7 @@
 │                                        ││ Which one is intended? I can align both to 50 ms, or m │
 │                                        ││ ? waiting for input                                    │
 │                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ enter attach and answer                                │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  ● mcp shim up 6h 42m · stdio · tools spawn_agent list_agents get_result                   14 calls
  ↑↓ select  enter attach  1-9 attach  t telemetry  n new  x close  d dismiss  f findings  q quit
