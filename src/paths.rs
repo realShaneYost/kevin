@@ -92,6 +92,19 @@ pub fn clock_hm() -> String {
   jiff::ZonedDateTime::now().strftime("%H:%M").to_string()
 }
 
+/// The local time a number of seconds ago, as `HH:MM`.
+pub fn clock_hm_ago(secs: u64) -> String {
+  let then = jiff::Timestamp::now()
+    .checked_sub(jiff::SignedDuration::from_secs(
+      secs.min(i64::MAX as u64) as i64
+    ))
+    .unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+  then
+    .to_zoned_datetime(jiff::tz::TimeZone::system())
+    .strftime("%H:%M")
+    .to_string()
+}
+
 /// The local time of a file's last change as `HH:MM`, or an empty string.
 pub fn file_clock_hm(path: &Path) -> String {
   let Ok(modified) = fs::metadata(path).and_then(|m| m.modified()) else {

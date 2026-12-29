@@ -700,3 +700,112 @@ fn agent_args_reach_the_agent() {
   // Kevin watches the path it told the agent, so this one is still working.
   assert_eq!(kevin.agent("pointed").state, State::Working);
 }
+
+// ---------------------------------------------------------------------------
+// M5: telemetry
+
+/// M5 "done when", first half: a `heavy` agent's CPU and memory rise, and
+/// fall back when the heavy part is over.
+#[test]
+fn a_heavy_agent_shows_in_cpu_and_memory() {
+  let kevin = Kevin::start_with(&[("status.sample_secs", "0.5")]);
+  kevin.spawn_agent("heavy", "silent:2,heavy:5,silent:60");
+  const MB: u64 = 1024 * 1024;
+
+  // Idle first: the agent alone, using next to nothing.
+  wait_until("two samples of the idle agent", SOON, || {
+    kevin.telemetry_of("heavy")["samples"].as_u64() >= Some(2)
+  });
+  let idle = kevin.telemetry_of("heavy");
+  let idle_rss = idle["rss"].as_u64().expect("a memory figure");
+  assert!(idle_rss > 0 && idle_rss < 60 * MB, "{idle}");
+  assert!(idle["cpu"].as_f64().expect("a cpu figure") < 50.0, "{idle}");
+  assert!(
+    idle["rss_start"].as_u64() <= idle["rss_peak"].as_u64(),
+    "{idle}"
+  );
+  assert!(
+    idle["tokens"].is_null(),
+    "tokens are not available in v1: {idle}"
+  );
+
+  // The heavy step starts a child that keeps one core busy and holds 64 MB.
+  // Both count towards the agent.
+  wait_until("cpu and memory to rise", SOON, || {
+    let t = kevin.telemetry_of("heavy");
+    t["cpu"].as_f64() > Some(30.0)
+      && t["rss"].as_u64() > Some(idle_rss + 50 * MB)
+      && t["children"].as_u64() == Some(1)
+  });
+
+  // Afterwards both fall back. The peaks stay.
+  kevin.wait_screen("heavy", "heavy: child finished", SOON);
+  wait_until("cpu and memory to fall back", SOON, || {
+    let t = kevin.telemetry_of("heavy");
+    t["cpu"].as_f64() < Some(15.0)
+      && t["rss"].as_u64() < Some(idle_rss + 20 * MB)
+      && t["children"].as_u64() == Some(0)
+  });
+  let after = kevin.telemetry_of("heavy");
+  assert!(after["cpu_peak"].as_f64() > Some(30.0), "{after}");
+  assert!(
+    after["rss_peak"].as_u64() > Some(idle_rss + 50 * MB),
+    "{after}"
+  );
+  assert_eq!(after["rss_start"].as_u64(), idle["rss_start"].as_u64());
+
+  // Once the agent has ended there is no current figure, only the peaks.
+  kevin.ok(&["close", "heavy"]);
+  kevin.wait_state("heavy", State::Exited, SOON);
+  let ended = kevin.telemetry_of("heavy");
+  assert!(ended["cpu"].is_null() && ended["rss"].is_null(), "{ended}");
+  assert!(
+    ended["rss_peak"].as_u64() > Some(idle_rss + 50 * MB),
+    "{ended}"
+  );
+  let samples = ended["samples"].as_u64();
+  std::thread::sleep(Duration::from_millis(1200));
+  assert_eq!(
+    kevin.telemetry_of("heavy")["samples"].as_u64(),
+    samples,
+    "no samples after the end"
+  );
+}
+
+/// M5 "done when", second half: a `silent` agent's last-output timer
+/// climbs. And the output rate counts the lines an agent prints.
+#[test]
+fn a_silent_agent_and_a_talkative_one() {
+  let kevin = Kevin::start_with(&[("status.sample_secs", "0.5")]);
+  kevin.spawn_agent("silent", "silent:60");
+  kevin.spawn_agent("talker", "work:60");
+
+  kevin.wait_screen("silent", "step 1/1 silent:60", SOON);
+  wait_until("the silent agent's timer to reach 2 s", SOON, || {
+    kevin.agent("silent").last_output_secs >= 2
+  });
+  let first = kevin.agent("silent").last_output_secs;
+  wait_until("the timer to climb", SOON, || {
+    kevin.agent("silent").last_output_secs > first
+  });
+  // It printed its first screen and nothing since.
+  let silent = kevin.telemetry_of("silent");
+  let lines = silent["lines_total"].as_u64().unwrap();
+  std::thread::sleep(Duration::from_millis(600));
+  assert_eq!(
+    kevin.telemetry_of("silent")["lines_total"].as_u64(),
+    Some(lines)
+  );
+
+  // The talker prints a line every half second: 120 a minute once a whole
+  // ten-second bucket is full, and never zero while it works.
+  kevin.wait_screen("talker", "working on it, line 4", SOON);
+  let talker = kevin.telemetry_of("talker");
+  assert!(talker["lines_total"].as_u64() >= Some(4), "{talker}");
+  assert!(talker["rate_now"].as_f64() > Some(0.0), "{talker}");
+  assert!(
+    talker["rate_peak"].as_f64() >= talker["rate_now"].as_f64(),
+    "{talker}"
+  );
+  assert!(kevin.agent("talker").last_output_secs <= 1);
+}

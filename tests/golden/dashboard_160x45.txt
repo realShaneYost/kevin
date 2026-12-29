@@ -10,19 +10,19 @@
 │     Survey the Qt model/view notes for gaps           ││ cwd ~/notes                                      claims projects/telemetry/uart.md                  │
 │                                                       │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
 │ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
-│     Compare build flags across targets                ││ last output           waiting on you                                    output rate, cpu and memory │
-│                                                       ││ 3:10 ago              3:10                                                        arrive in phase 3 │
-│ ✗ 5 test-triage                       exited     9:20 ││                       ▲ needs an answer                                                             │
-│     Triage the failing unit tests                     │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╰───────────────────────────────────────────────────────╯╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
-╭ Findings ─────────────────────────────────────────────╮│ Read  src/telemetry/uart_task.c                                                                     │
-│ ~/notes/agents/findings/                              ││ Read  src/hal/uart.h                                                                                │
-│                                                       ││ Found two timeouts: 50 ms in uart_task.c, 200 ms in uart.h.                                         │
-│ 2026-12-28-build-flags.md                       17:42 ││ The task uses the 50 ms one. The HAL default is never overridden.                                   │
-│ Debug and release differ only in the -O level and one ││                                                                                                     │
-│ LTO flag.                                             ││ Which one is intended? I can align both to 50 ms, or make the task use the HAL default of 200 ms.   │
-│                                                       ││ ? waiting for input                                                                                 │
-│ 2026-12-28-test-triage.md                       16:10 ││                                                                                                     │
+│     Compare build flags across targets                ││ last output           waiting on you        output, lines/min, last 10 min          0 now · peak 41 │
+│                                                       ││ 3:10 ago              3:10                                           ▁▆▁▆▁▇▂▇▂█▃█▃▆▃▆▄▆▄▇▂          │
+│ ✗ 5 test-triage                       exited     9:20 ││                       ▲ needs an answer                              █████████████████████▁▁▁▁▁▁▁▁▁ │
+│     Triage the failing unit tests                     ││ cpu 3% · mem 212 MB · tokens not available yet                                     t full telemetry │
+╰───────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ Findings ─────────────────────────────────────────────╮╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
+│ ~/notes/agents/findings/                              ││ Read  src/telemetry/uart_task.c                                                                     │
+│                                                       ││ Read  src/hal/uart.h                                                                                │
+│ 2026-12-28-build-flags.md                       17:42 ││ Found two timeouts: 50 ms in uart_task.c, 200 ms in uart.h.                                         │
+│ Debug and release differ only in the -O level and one ││ The task uses the 50 ms one. The HAL default is never overridden.                                   │
+│ LTO flag.                                             ││                                                                                                     │
+│                                                       ││ Which one is intended? I can align both to 50 ms, or make the task use the HAL default of 200 ms.   │
+│ 2026-12-28-test-triage.md                       16:10 ││ ? waiting for input                                                                                 │
 │ 3 of 4 failures share one stale fixture. One is a     ││                                                                                                     │
 │ real regression.                                      ││                                                                                                     │
 │                                                       ││                                                                                                     │

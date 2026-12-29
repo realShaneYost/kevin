@@ -9,8 +9,10 @@ pub mod findings;
 pub mod procs;
 pub mod pty;
 pub mod registry;
+pub mod sampler;
 pub mod screen;
 pub mod status;
+pub mod telemetry;
 
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
@@ -28,6 +30,7 @@ use crate::ipc::{self, AgentInfo, Op, Request};
 use crate::manager::agent::{Agent, CommandLine, Start, TickCtx};
 use crate::manager::procs::{Procs, TagScan};
 use crate::manager::registry::Registry;
+use crate::manager::sampler::{Sampler, Watch};
 use crate::manager::status::{Patterns, State, Timing};
 use crate::{paths, tui};
 
@@ -56,6 +59,8 @@ pub enum Event {
   Ipc(Request, Sender<Value>),
   /// `SIGTERM`, `SIGHUP` or `SIGINT`.
   Signal(i32),
+  /// CPU and memory figures from the sampler thread.
+  Sample(sampler::Sample),
 }
 
 pub struct Options {
@@ -87,8 +92,11 @@ pub struct Manager {
   /// The newest findings files, for the dashboard.
   pub findings: Vec<findings::Item>,
   pub patterns: Patterns,
+  /// The whole machine's CPU and memory at the last sample.
+  pub machine: Option<sampler::Machine>,
   findings_signature: u64,
   procs: Option<Procs>,
+  sampler: Sampler,
   started: Instant,
   helper: PathBuf,
   events: Sender<Event>,
@@ -114,6 +122,10 @@ impl Manager {
       paths::ensure_private_dir(&paths::pty_record_dir())
         .context("cannot create the recording directory")?;
     }
+    let sampler = Sampler::start(
+      events.clone(),
+      config::secs(loaded.config.status.sample_secs),
+    );
     // TODO(v2): a detached daemon that outlives the TUI would be started here.
     Ok(Manager {
       loaded,
@@ -121,8 +133,10 @@ impl Manager {
       shim: Shim::default(),
       findings: Vec::new(),
       patterns,
+      machine: None,
       findings_signature: 0,
       procs: Procs::new(),
+      sampler,
       started: Instant::now(),
       helper,
       events,
@@ -207,6 +221,19 @@ impl Manager {
       agent.tick(now, &ctx, &mut scan);
     }
 
+    // The sampler measures the agents whose process is running.
+    let running = self.registry.agents.iter().filter(|a| a.alive());
+    self.sampler.watch(
+      running
+        .filter_map(|a| {
+          Some(Watch {
+            id: a.id,
+            pid: a.pid?,
+          })
+        })
+        .collect(),
+    );
+
     if let Some(since) = self.pending_resize
       && now.saturating_sub(since) >= RESIZE_SETTLE
     {
@@ -250,6 +277,17 @@ impl Manager {
     if let Some(agent) = self.registry.by_id_mut(id) {
       agent.pump(now);
       agent.check_process(now);
+    }
+  }
+
+  /// Figures from the sampler thread.
+  pub fn on_sample(&mut self, sample: sampler::Sample) {
+    let now = self.now();
+    self.machine = Some(sample.machine);
+    for s in sample.agents {
+      if let Some(agent) = self.registry.by_id_mut(s.id) {
+        agent.telemetry.add_sample(now, s.cpu, s.rss, s.children);
+      }
     }
   }
 
@@ -613,7 +651,10 @@ impl Manager {
         None => ipc::error(format!("No agent named {name}. {}", self.known_agents())),
         Some(agent) => {
           let (rows, cols) = agent.screen.size();
-          json!({"ok": true, "state": agent.state(), "rows": rows, "cols": cols, "lines": agent.shown_lines()})
+          json!({
+            "ok": true, "state": agent.state(), "rows": rows, "cols": cols, "lines": agent.shown_lines(),
+            "telemetry": agent.telemetry.stats(),
+          })
         }
       },
     }
@@ -803,6 +844,10 @@ fn main_loop(
       }
       Ok(Event::Ipc(request, reply)) => {
         let _ = reply.send(manager.handle(request));
+        dirty = true;
+      }
+      Ok(Event::Sample(sample)) => {
+        manager.on_sample(sample);
         dirty = true;
       }
       Ok(Event::Signal(signal)) => {

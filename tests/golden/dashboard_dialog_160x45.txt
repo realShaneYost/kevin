@@ -10,13 +10,13 @@
 │     Survey the Qt model/view notes for gaps           ││ cwd ~/notes                                      claims none                                        │
 │                                                       │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
 │ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
-│     Compare build flags across targets                ││ last output                                                             output rate, cpu and memory │
-│                                                       ││ ended                                                                             arrive in phase 3 │
-│ ✗ 5 test-triage                       exited     9:20 ││                                                                                                     │
-│     Triage the failing unit tests                     │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╰───────────────────────────────────────────────────────╯╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
-╭ Findings ─────────────────────────────────────────────╮│ Nothing on its screen yet.                                                                          │
-│ ~/notes/agents/findings/                              ││                                                                                                     │
+│     Compare build flags across targets                ││ last output                                 output, lines/min, last 10 min          0 now · peak 30 │
+│                                                       ││ ended                                                                                            █  │
+│ ✗ 5 test-triage                       exited     9:20 ││                                                                                                  █▃ │
+│     Triage the failing unit tests                     ││ cpu peak 80% · mem peak 655 MB · tokens not available yet                          t full telemetry │
+╰───────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ Findings ─────────────────────────────────────────────╮╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
+│ ~/notes/agents/findings/                              ││ Nothing on its screen yet.                                                                          │
 │                                                    ╭ Close agent ──────────────────────────────────────╮                                                     │
 │ 2026-12-28-build-flags.md                       17:│                                                   │                                                     │
 │ Debug and release differ only in the -O level and o│ uart-timeout has not finished. Close it anyway?   │                                                     │

@@ -106,9 +106,55 @@ pub fn rough_span(secs: u64) -> String {
   }
 }
 
+/// CPU in percent of one core: "3%", "250%".
+pub fn percent(value: f32) -> String {
+  format!("{}%", value.max(0.0).round() as u64)
+}
+
+/// An amount of memory: "640 KB", "212 MB", "1.4 GB".
+pub fn bytes(n: u64) -> String {
+  const KB: f64 = 1024.0;
+  let n = n as f64;
+  if n >= KB * KB * KB {
+    format!("{:.1} GB", n / (KB * KB * KB))
+  } else if n >= KB * KB {
+    format!("{:.0} MB", n / (KB * KB))
+  } else {
+    format!("{:.0} KB", n / KB)
+  }
+}
+
+/// A whole number with thousands separators: "1,284".
+pub fn count(n: u64) -> String {
+  let digits = n.to_string();
+  let mut out = String::new();
+  for (i, digit) in digits.chars().enumerate() {
+    if i > 0 && (digits.len() - i).is_multiple_of(3) {
+      out.push(',');
+    }
+    out.push(digit);
+  }
+  out
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn numbers() {
+    assert_eq!(percent(2.6), "3%");
+    assert_eq!(percent(0.2), "0%");
+    assert_eq!(percent(251.0), "251%");
+    assert_eq!(bytes(640 * 1024), "640 KB");
+    assert_eq!(bytes(212 * 1024 * 1024), "212 MB");
+    assert_eq!(bytes(1503238553), "1.4 GB");
+    assert_eq!(bytes(0), "0 KB");
+    assert_eq!(count(0), "0");
+    assert_eq!(count(999), "999");
+    assert_eq!(count(1284), "1,284");
+    assert_eq!(count(1234567), "1,234,567");
+  }
 
   #[test]
   fn fits() {

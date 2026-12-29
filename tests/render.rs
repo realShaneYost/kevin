@@ -9,10 +9,13 @@
 use std::path::PathBuf;
 
 use kevin::manager::findings::Item;
+use kevin::manager::sampler::Machine;
 use kevin::manager::screen::Screen;
 use kevin::manager::status::State;
+use kevin::manager::telemetry::{Series, Stats, Window};
 use kevin::tui::attached::{self, Chip};
 use kevin::tui::dashboard::{self, Detail, Modal, Row, View};
+use kevin::tui::telemetry::{self, Sort, TableRow};
 use kevin::tui::theme::Theme;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -25,6 +28,39 @@ fn row(number: usize, name: &str, state: State, running_secs: u64, task_line: &s
     state,
     running_secs,
     task_line: task_line.to_string(),
+  }
+}
+
+const MB: u64 = 1024 * 1024;
+
+/// Ten minutes of output for the sample agent: busy for seven minutes,
+/// then waiting for an answer. The highest bucket is 41 lines a minute.
+fn uart_rate() -> Vec<f64> {
+  (0..60)
+    .map(|i| {
+      if i < 41 {
+        (15 + (i * 7) % 27) as f64
+      } else {
+        0.0
+      }
+    })
+    .collect()
+}
+
+fn uart_stats() -> Stats {
+  Stats {
+    rate_now: 0.0,
+    rate_peak: 41.0,
+    lines_total: 1284,
+    cpu: Some(3.0),
+    rss: Some(212 * MB),
+    cpu_peak: 64.0,
+    cpu_avg: 21.0,
+    rss_peak: 214 * MB,
+    rss_start: Some(96 * MB),
+    children: 0,
+    samples: 354,
+    tokens: None,
   }
 }
 
@@ -75,6 +111,8 @@ fn sample() -> View {
       note: None,
       last_output_secs: 190,
       waiting_secs: Some(190),
+      stats: uart_stats(),
+      rate: uart_rate(),
       screen: screen.iter().map(|l| (l.to_string(), l.starts_with('?'))).collect(),
     }),
     shim_up_secs: Some(6 * 3600 + 42 * 60),
@@ -177,6 +215,15 @@ fn dashboard_with_a_finished_agent_and_a_dialog() {
     note: Some("exit code 3".to_string()),
     last_output_secs: 4,
     waiting_secs: None,
+    stats: Stats {
+      rate_peak: 30.0,
+      cpu_peak: 80.0,
+      rss_peak: 655 * MB,
+      samples: 200,
+      lines_total: 900,
+      ..Stats::default()
+    },
+    rate: vec![12.0, 30.0, 6.0, 0.0],
     screen: vec![],
   });
   view.shim_up_secs = None;
@@ -525,4 +572,336 @@ fn the_attached_view_fits_any_size() {
   let (buf, cursor) = draw_attached(&attached_sample(&screen), 99, 28);
   assert!(text_of(&buf).starts_with("kevin: pane too small (99x28)"));
   assert_eq!(cursor, None);
+}
+
+// ---------------------------------------------------------------------------
+// The telemetry view (docs/mockups/telemetry.svg)
+
+fn telemetry_row(name: &str, state: State, last_output_secs: u64) -> TableRow {
+  TableRow {
+    name: name.to_string(),
+    state,
+    alive: true,
+    ended_clock: None,
+    last_output_secs,
+    waiting_secs: None,
+    findings_file: format!("2026-12-28-{name}.md"),
+    stats: Stats::default(),
+    series: Series::default(),
+  }
+}
+
+/// Sixty values that rise towards the end, like an agent that got busy.
+fn rising(from: f64, to: f64, start: usize) -> Vec<f64> {
+  (0..60)
+    .map(|i| {
+      if i < start {
+        from
+      } else {
+        from + (to - from) * (i - start + 1) as f64 / (60 - start) as f64
+      }
+    })
+    .collect()
+}
+
+fn telemetry_sample() -> telemetry::View {
+  let uart = TableRow {
+    waiting_secs: Some(190),
+    stats: uart_stats(),
+    series: Series {
+      rate: uart_rate(),
+      cpu: (0..60)
+        .map(|i| {
+          if i < 41 {
+            (10 + (i * 11) % 50) as f64
+          } else {
+            3.0
+          }
+        })
+        .collect(),
+      rss: rising(96.0 * MB as f64, 212.0 * MB as f64, 0),
+      secs: 600,
+    },
+    ..telemetry_row("uart-timeout", State::NeedsInput, 190)
+  };
+  let journal = TableRow {
+    stats: Stats {
+      rate_now: 36.0,
+      rate_peak: 36.0,
+      lines_total: 310,
+      cpu: Some(12.0),
+      rss: Some(188 * MB),
+      cpu_peak: 14.0,
+      rss_peak: 188 * MB,
+      rss_start: Some(90 * MB),
+      children: 1,
+      samples: 120,
+      ..Stats::default()
+    },
+    series: Series {
+      rate: rising(0.0, 36.0, 36)[35..].to_vec(),
+      cpu: rising(1.0, 12.0, 40)[35..].to_vec(),
+      rss: rising(90.0 * MB as f64, 188.0 * MB as f64, 30)[35..].to_vec(),
+      secs: 250,
+    },
+    ..telemetry_row("journal-cleanup", State::Working, 2)
+  };
+  let survey = TableRow {
+    stats: Stats {
+      lines_total: 96,
+      cpu: Some(6.0),
+      rss: Some(164 * MB),
+      rss_peak: 164 * MB,
+      samples: 30,
+      ..Stats::default()
+    },
+    series: Series {
+      rate: vec![0.0, 0.0, 0.0, 0.0, 12.0, 30.0, 18.0],
+      cpu: vec![1.0, 1.0, 1.0, 2.0, 3.0, 8.0, 6.0],
+      rss: vec![120.0, 121.0, 122.0, 130.0, 150.0, 160.0, 164.0]
+        .into_iter()
+        .map(|mb| mb * MB as f64)
+        .collect(),
+      secs: 70,
+    },
+    ..telemetry_row("doc-survey", State::Quiet, 24)
+  };
+  let finished = |name: &str, state: State, clock: &str, peak_mb: u64| TableRow {
+    alive: false,
+    ended_clock: Some(clock.to_string()),
+    stats: Stats {
+      rss_peak: peak_mb * MB,
+      cpu_peak: 80.0,
+      samples: 200,
+      lines_total: 900,
+      ..Stats::default()
+    },
+    ..telemetry_row(name, state, 0)
+  };
+  // Since the start, in whole minutes: twelve of them.
+  let minutes = |values: [f64; 12]| values.to_vec();
+  telemetry::View {
+    rows: vec![
+      uart.clone(),
+      journal,
+      survey,
+      finished("build-flags", State::Closed, "17:42", 240),
+      finished("test-triage", State::Exited, "16:10", 655),
+    ],
+    selected: Some(0),
+    sort: Sort::Waiting,
+    detail: Some(telemetry::Detail {
+      name: "uart-timeout".to_string(),
+      alive: true,
+      window: Window::SinceStart,
+      series: Series {
+        rate: minutes([
+          20.0, 28.0, 35.0, 41.0, 38.0, 30.0, 33.0, 25.0, 8.0, 0.0, 0.0, 0.0,
+        ]),
+        cpu: minutes([
+          20.0, 35.0, 30.0, 55.0, 48.0, 64.0, 40.0, 30.0, 8.0, 3.0, 3.0, 3.0,
+        ]),
+        rss: minutes([
+          96.0, 110.0, 125.0, 140.0, 160.0, 175.0, 190.0, 205.0, 214.0, 212.0, 212.0, 212.0,
+        ])
+        .into_iter()
+        .map(|mb| mb * MB as f64)
+        .collect(),
+        secs: 708,
+      },
+      from_clock: "17:54".to_string(),
+      to_clock: "now".to_string(),
+      stats: uart_stats(),
+      running_secs: 708,
+      last_output_secs: 190,
+      waiting_secs: Some(190),
+      pid: Some(48213),
+    }),
+    machine: Some(Machine {
+      cpu: 18.0,
+      mem_used: 6550 * MB,
+      mem_total: 16 * 1024 * MB,
+    }),
+    agent_processes: 4,
+    shim_up_secs: Some(6 * 3600 + 42 * 60),
+    shim_calls: 14,
+    notice: None,
+  }
+}
+
+fn draw_telemetry(view: &telemetry::View, cols: u16, rows: u16) -> Buffer {
+  let mut buf = Buffer::empty(Rect::new(0, 0, cols, rows));
+  telemetry::render(view, &Theme::nord(true), &mut buf);
+  buf
+}
+
+#[test]
+fn telemetry_160x45() {
+  check(
+    "telemetry_160x45.txt",
+    &draw_telemetry(&telemetry_sample(), 160, 45),
+  );
+}
+
+#[test]
+fn telemetry_100x28() {
+  check(
+    "telemetry_100x28.txt",
+    &draw_telemetry(&telemetry_sample(), 100, 28),
+  );
+}
+
+/// Another sort, another window, and a finished agent highlighted.
+#[test]
+fn telemetry_of_a_finished_agent() {
+  let mut view = telemetry_sample();
+  view.sort = Sort::Name;
+  view.selected = Some(4);
+  let detail = view.detail.as_mut().unwrap();
+  detail.name = "test-triage".to_string();
+  detail.alive = false;
+  detail.window = Window::Hour;
+  detail.to_clock = "16:10".to_string();
+  detail.from_clock = "16:01".to_string();
+  detail.waiting_secs = None;
+  detail.running_secs = 560;
+  detail.stats = view.rows[4].stats.clone();
+  let buf = draw_telemetry(&view, 140, 36);
+  check("telemetry_finished_140x36.txt", &buf);
+  let text = text_of(&buf);
+  assert!(text.contains("sorted by name"), "{text}");
+  assert!(text.contains("test-triage, last hour"), "{text}");
+  assert!(text.contains("exited 16:10"), "{text}");
+  assert!(text.contains("2026-12-28-test-triage.md"), "{text}");
+  assert!(text.contains("peak 655 MB"), "{text}");
+}
+
+#[test]
+fn telemetry_with_no_agents() {
+  let view = telemetry::View {
+    rows: Vec::new(),
+    selected: None,
+    sort: Sort::Cpu,
+    detail: None,
+    machine: None,
+    agent_processes: 0,
+    shim_up_secs: None,
+    shim_calls: 0,
+    notice: None,
+  };
+  let text = text_of(&draw_telemetry(&view, 120, 30));
+  for want in [
+    "esc dashboard  │  telemetry  sorted by cpu",
+    "no agents",
+    "All agents (0)",
+    "No agents yet.",
+    "No agent selected",
+    "machine cpu and memory: no sample yet",
+    "○ no mcp shim seen yet",
+    "esc dashboard",
+  ] {
+    assert!(text.contains(want), "{want:?} is missing:\n{text}");
+  }
+}
+
+#[test]
+fn telemetry_colours_and_facts() {
+  let theme = Theme::nord(true);
+  let buf = draw_telemetry(&telemetry_sample(), 160, 45);
+  let text = text_of(&buf);
+  let lines: Vec<&str> = text.lines().collect();
+  let find = |needle: &str| -> (u16, u16) {
+    let y = lines
+      .iter()
+      .position(|l| l.contains(needle))
+      .unwrap_or_else(|| panic!("{needle:?} is not drawn:\n{text}"));
+    let x = lines[y][..lines[y].find(needle).unwrap()].chars().count();
+    (x as u16, y as u16)
+  };
+  // The highlighted row, and the waiting time in the warning colour.
+  let (x, y) = find("uart-timeout");
+  assert_eq!(buf[(x, y)].bg, theme.selected);
+  assert_eq!(buf[(x, y + 1)].bg, theme.bg);
+  let state = lines[y as usize].find("needs input").unwrap();
+  let x = lines[y as usize][..state].chars().count() as u16;
+  assert_eq!(buf[(x, y)].fg, theme.warn);
+  // Each chart has its own colour: output, cpu, memory.
+  let chart_colour = |label: &str| {
+    let (x, y) = find(label);
+    // The bars start under the label and end at the time axis.
+    (y + 1..buf.area().height)
+      .map(|row| &buf[(x + 20, row)])
+      .find(|cell| "▁▂▃▄▅▆▇█".contains(cell.symbol()))
+      .map(|cell| cell.fg)
+  };
+  assert_eq!(chart_colour("output, lines/min  "), Some(theme.title));
+  assert_eq!(
+    chart_colour("cpu, with child processes"),
+    Some(theme.accent)
+  );
+  assert_eq!(chart_colour("memory"), Some(theme.good));
+  // Tokens are not available in v1. The chart is there and says so.
+  assert!(text.contains("tokens, running total"), "{text}");
+  assert!(text.contains("not available yet"), "{text}");
+  for want in [
+    "uart-timeout, since start (11:48)",
+    "peak 41 · avg 22",
+    "peak 64% · avg 28%",
+    "peak 214 MB · start 96 MB",
+    "1,284 lines",
+    "48213",
+    "machine cpu 18% · mem 6.4 of 16 GB · agent processes 4",
+    "● mcp shim up 6h 42m · 14 calls",
+    "done 17:42",
+    "peak 240 MB",
+    "17:54",
+  ] {
+    assert!(text.contains(want), "{want:?} is missing:\n{text}");
+  }
+
+  // The dashboard's box: the rate bars, and the line of plain numbers.
+  let buf = draw(&sample(), 160, 45);
+  let text = text_of(&buf);
+  assert!(text.contains("output, lines/min, last 10 min"), "{text}");
+  assert!(text.contains("0 now · peak 41"), "{text}");
+  assert!(
+    text.contains("cpu 3% · mem 212 MB · tokens not available yet"),
+    "{text}"
+  );
+  assert!(text.contains("t full telemetry"), "{text}");
+  let y = text
+    .lines()
+    .position(|l| l.contains("▲ needs an answer"))
+    .unwrap();
+  let line = text.lines().nth(y).unwrap();
+  let x = line
+    .find('█')
+    .map(|at| line[..at].chars().count())
+    .expect("a full bar");
+  assert_eq!(buf[(x as u16, y as u16)].fg, theme.title);
+}
+
+#[test]
+fn the_telemetry_view_fits_any_size() {
+  let mut many = telemetry_sample();
+  for i in 0..40 {
+    let mut row = many.rows[i % 5].clone();
+    row.name = format!("extra-{i}");
+    many.rows.push(row);
+  }
+  many.selected = Some(44);
+  many.notice = Some("x".repeat(400));
+  let mut empty_series = telemetry_sample();
+  empty_series.detail.as_mut().unwrap().series = Series::default();
+  for cols in [100, 101, 119, 120, 139, 160, 300] {
+    for rows in [28, 29, 36, 45, 80] {
+      let _ = draw_telemetry(&telemetry_sample(), cols, rows);
+      let _ = draw_telemetry(&empty_series, cols, rows);
+      let text = text_of(&draw_telemetry(&many, cols, rows));
+      // The table scrolled to the selected row.
+      assert!(text.contains("extra-39"), "{cols}x{rows}\n{text}");
+    }
+  }
+  let text = text_of(&draw_telemetry(&telemetry_sample(), 99, 40));
+  assert!(text.starts_with("kevin: pane too small (99x40)"));
 }

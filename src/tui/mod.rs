@@ -5,6 +5,7 @@ pub mod attached;
 pub mod canvas;
 pub mod dashboard;
 pub mod encode;
+pub mod telemetry;
 pub mod text;
 pub mod theme;
 
@@ -26,10 +27,12 @@ use crate::error::{Context, Result};
 use crate::fail;
 use crate::manager::agent::Agent;
 use crate::manager::status::State;
+use crate::manager::telemetry::Window;
 use crate::manager::{Event, Manager, findings};
 use crate::paths;
 use crate::tui::attached::Chip;
 use crate::tui::dashboard::{Detail, Modal, Row, View};
+use crate::tui::telemetry::{Sort, TableRow};
 use crate::tui::theme::Theme;
 
 /// The most a findings file may be for the overlay.
@@ -59,6 +62,7 @@ enum Mode {
   Dashboard,
   /// The agent with this id fills the pane and gets the keys.
   Attached(u64),
+  Telemetry,
 }
 
 pub struct Tui {
@@ -71,6 +75,9 @@ pub struct Tui {
   /// The agent the user detached from with their last key. Pressing the
   /// detach key again goes back and sends that agent the key itself (D8).
   just_detached: Option<u64>,
+  /// The telemetry view's row order and the time its charts cover.
+  sort: Sort,
+  window: Window,
   /// The selected agent's id. The selection follows the agent, not the row (D7).
   selected: Option<u64>,
   dialog: Option<Dialog>,
@@ -125,6 +132,8 @@ impl Tui {
       detach,
       detach_key: config.ui.detach_key.trim().to_ascii_lowercase(),
       just_detached: None,
+      sort: Sort::default(),
+      window: Window::default(),
       selected: None,
       dialog: None,
       notice: None,
@@ -166,12 +175,114 @@ impl Tui {
         None => self.mode = Mode::Dashboard,
       }
     }
+    if self.mode == Mode::Telemetry {
+      let view = self.telemetry_view(manager);
+      self
+        .terminal
+        .draw(|frame| telemetry::render(&view, &theme, frame.buffer_mut()))
+        .context("cannot draw")?;
+      return Ok(());
+    }
     let view = self.view(manager);
     self
       .terminal
       .draw(|frame| dashboard::render(&view, &theme, frame.buffer_mut()))
       .context("cannot draw")?;
     Ok(())
+  }
+
+  /// The agents in the telemetry table's order.
+  fn telemetry_order(sort: Sort, manager: &Manager) -> Vec<&Agent> {
+    let mut agents: Vec<&Agent> = match sort {
+      // The same order as the dashboard's list.
+      Sort::Waiting => return Tui::order(manager),
+      _ => manager.registry.agents.iter().collect(),
+    };
+    match sort {
+      Sort::Waiting => {}
+      Sort::State => {
+        let rank = |state: State| match state {
+          State::NeedsInput => 0,
+          State::Working => 1,
+          State::Quiet => 2,
+          State::Starting => 3,
+          State::Done => 4,
+          State::Closed => 5,
+          State::Exited => 6,
+          State::Failed => 7,
+        };
+        agents.sort_by_key(|a| (rank(a.state()), a.number));
+      }
+      Sort::Name => agents.sort_by(|a, b| a.name.cmp(&b.name)),
+      // The busiest first. Agents without a figure come last.
+      Sort::Cpu => agents.sort_by_cached_key(|a| {
+        let cpu = a.telemetry.stats().cpu;
+        (std::cmp::Reverse(cpu.map(|c| (c * 10.0) as i64)), a.number)
+      }),
+    }
+    agents
+  }
+
+  fn telemetry_view(&mut self, manager: &Manager) -> telemetry::View {
+    let now = manager.now();
+    let order = Tui::telemetry_order(self.sort, manager);
+    if !order.iter().any(|a| Some(a.id) == self.selected) {
+      self.selected = order.first().map(|a| a.id);
+    }
+    let rows = order
+      .iter()
+      .map(|a| TableRow {
+        name: a.name.clone(),
+        state: a.state(),
+        alive: a.alive(),
+        ended_clock: a.ended_clock.clone(),
+        last_output_secs: a.last_output_secs(now),
+        waiting_secs: a.waiting_secs(now),
+        findings_file: a
+          .findings_abs
+          .file_name()
+          .map(|n| n.to_string_lossy().into_owned())
+          .unwrap_or_default(),
+        stats: a.telemetry.stats(),
+        series: a.telemetry.series(Window::TenMinutes),
+      })
+      .collect();
+    let selected = order.iter().position(|a| Some(a.id) == self.selected);
+    let detail = selected.map(|i| order[i]).map(|a| {
+      let series = a.telemetry.series(self.window);
+      // The charts end now, or at the moment the agent ended.
+      let since_end = a
+        .ended
+        .map_or(0, |ended| now.saturating_sub(ended).as_secs());
+      telemetry::Detail {
+        name: a.name.clone(),
+        alive: a.alive(),
+        window: self.window,
+        from_clock: paths::clock_hm_ago(since_end + series.secs),
+        to_clock: a.ended_clock.clone().unwrap_or("now".to_string()),
+        series,
+        stats: a.telemetry.stats(),
+        running_secs: a.running_secs(now),
+        last_output_secs: a.last_output_secs(now),
+        waiting_secs: a.waiting_secs(now),
+        pid: a.pid,
+      }
+    });
+    let running = manager.registry.agents.iter().filter(|a| a.alive());
+    telemetry::View {
+      rows,
+      selected,
+      sort: self.sort,
+      detail,
+      machine: manager.machine,
+      agent_processes: running.map(|a| 1 + a.telemetry.stats().children).sum(),
+      shim_up_secs: manager
+        .shim
+        .since
+        .map(|since| now.saturating_sub(since).as_secs()),
+      shim_calls: manager.shim.calls,
+      notice: self.notice.clone(),
+    }
   }
 
   fn attached_view<'a>(&self, manager: &'a Manager, agent: &'a Agent) -> attached::View<'a> {
@@ -265,6 +376,8 @@ impl Tui {
       note: a.note.clone(),
       last_output_secs: a.last_output_secs(now),
       waiting_secs: a.waiting_secs(now),
+      stats: a.telemetry.stats(),
+      rate: a.telemetry.series(Window::TenMinutes).rate,
       screen: a
         .shown_lines()
         .into_iter()
@@ -358,6 +471,10 @@ impl Tui {
           return;
         }
         self.notice = None;
+        if self.mode == Mode::Telemetry {
+          self.on_telemetry_key(key, manager);
+          return;
+        }
         if self.dialog.is_some() {
           self.on_dialog_key(key, manager);
           return;
@@ -402,9 +519,29 @@ impl Tui {
     agent.write(&bytes);
   }
 
+  /// The keys of the telemetry view (spec section 13.4).
+  fn on_telemetry_key(&mut self, key: KeyEvent, manager: &mut Manager) {
+    self.settle_selection(manager);
+    match key.code {
+      KeyCode::Esc => self.mode = Mode::Dashboard,
+      KeyCode::Up | KeyCode::Char('k') => self.move_selection(manager, -1),
+      KeyCode::Down | KeyCode::Char('j') => self.move_selection(manager, 1),
+      KeyCode::Enter => match self.selected {
+        Some(id) => self.attach(id, manager),
+        None => self.notice = Some("No agent selected.".to_string()),
+      },
+      KeyCode::Char('s') => self.sort = self.sort.next(),
+      KeyCode::Char('w') => self.window = self.window.next(),
+      _ => {}
+    }
+  }
+
   fn move_selection(&mut self, manager: &Manager, step: isize) {
     self.settle_selection(manager);
-    let order = Tui::order(manager);
+    let order = match self.mode {
+      Mode::Telemetry => Tui::telemetry_order(self.sort, manager),
+      _ => Tui::order(manager),
+    };
     if let Some(at) = order.iter().position(|a| Some(a.id) == self.selected) {
       let next = (at as isize + step).clamp(0, order.len() as isize - 1) as usize;
       self.selected = Some(order[next].id);
@@ -446,9 +583,7 @@ impl Tui {
         }
         None => self.notice = Some("No agent selected.".to_string()),
       },
-      KeyCode::Char('t') => {
-        self.notice = Some("The telemetry view arrives with milestone M5.".to_string())
-      }
+      KeyCode::Char('t') => self.mode = Mode::Telemetry,
       KeyCode::Char('n') => {
         self.dialog = Some(Dialog::NewAgent {
           text: String::new(),

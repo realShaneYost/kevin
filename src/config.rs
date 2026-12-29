@@ -72,6 +72,8 @@ pub struct Status {
   pub done_grace_secs: f64,
   /// Length of the manager's tick. Tests shorten it.
   pub tick_secs: f64,
+  /// How often CPU and memory are read from the process table.
+  pub sample_secs: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -144,6 +146,7 @@ impl Default for Status {
       waiting_patterns: Vec::new(),
       done_grace_secs: 5.0,
       tick_secs: 1.0,
+      sample_secs: 2.0,
     }
   }
 }
@@ -294,6 +297,10 @@ fn validate(config: &Config) -> Result<()> {
     if !value.is_finite() || value < 0.0 {
       fail!("{key} must be zero or more");
     }
+  }
+  // Below this the process table cannot give a CPU figure.
+  if !config.status.sample_secs.is_finite() || config.status.sample_secs < 0.25 {
+    fail!("status.sample_secs must be at least 0.25");
   }
   if !config.status.tick_secs.is_finite() || config.status.tick_secs < 0.01 {
     fail!("status.tick_secs must be at least 0.01");

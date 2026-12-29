@@ -69,3 +69,20 @@ Choices made while building, where the spec was silent. One line each. The large
 - The cursor in the attached view is the terminal's own cursor, put where the agent has it. Kevin does not copy the cursor shape an agent asks for.
 - The mouse is not captured, so selecting text with the terminal's own mouse selection works in every view.
 - `t` shows a note until the telemetry view arrives with M5.
+
+## M5
+
+- CPU is in percent of one core, as `top` shows it: two busy cores read 200%. It is the agent's process plus every process below it. A CPU graph's full height is one core, or the highest value when the agent used more.
+- "Below it" follows the parent links in the process table. A process that cut itself loose from the agent (its own session, parent gone) is not counted in CPU and memory. Closing still finds and stops it, by its tag.
+- In a ten-second bucket the CPU value is the average of its samples and the memory value is the highest. A bucket that was not sampled shows the value before it, not zero.
+- "Lines per minute now" is the higher of the bucket in progress and the one before it. The bucket in progress alone would read low until its ten seconds are up.
+- The sampler thread reads the process table only while an agent is running. The machine's CPU and memory are read every time, which costs two small reads.
+- New config key `status.sample_secs` (default 2): how often CPU and memory are read. The tests use 0.5.
+- Every read of the process table leaves threads out. On Linux the library lists each thread as a process of its own unless told not to. A thread carries its process's tag and shares its memory, so the tag counts and the memory sums would have been wrong there. This was found by reading the library's source, not by a test: this Mac lists processes only.
+- All charts are bars drawn with eighth-height block characters, in the colours of spec 13.5. The mockup draws CPU as a line and memory as an area. A terminal cell cannot draw either cleanly without a second character set.
+- The tokens column and chart are there and say "not available yet", as the spec asks. Under 120 columns the telemetry view drops both to make room.
+- The telemetry table has one line per agent, not two as in the mockup, so more agents fit before it scrolls. A finished agent shows its findings file name and its peak memory.
+- `w` changes the time the four charts cover. The small graphs in the table always show the last ten minutes, so rows stay comparable.
+- The bottom line says "machine", not "wsl": on the Mac it is the Mac, and under WSL the machine kevin can see is the WSL instance.
+- The dashboard's Telemetry box is one row taller than in M3, for the line with CPU, memory and tokens. Under about 110 columns that line drops its "t full telemetry" hint, which is also in the key hints.
+- The reply to `dump` carries the agent's telemetry numbers. The tests read them there.

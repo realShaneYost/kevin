@@ -13,6 +13,14 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 pub const TAG_VAR: &str = "KEVIN_AGENT_ID";
 
+/// What to read about each process: nothing beyond its id and parent, and
+/// no threads. On Linux threads are listed as processes of their own unless
+/// asked not to, and a thread carries its process's tag, so each would be
+/// counted and signalled as one more tagged process.
+fn processes_only() -> ProcessRefreshKind {
+  ProcessRefreshKind::nothing().without_tasks()
+}
+
 pub struct Procs {
   system: System,
 }
@@ -30,9 +38,9 @@ impl Procs {
 
   fn refresh(&mut self, with_environ: bool) {
     let kind = if with_environ {
-      ProcessRefreshKind::nothing().with_environ(UpdateKind::Always)
+      processes_only().with_environ(UpdateKind::Always)
     } else {
-      ProcessRefreshKind::nothing()
+      processes_only()
     };
     self
       .system
@@ -73,7 +81,7 @@ impl Procs {
     self.system.refresh_processes_specifics(
       ProcessesToUpdate::Some(&target),
       true,
-      ProcessRefreshKind::nothing(),
+      processes_only(),
     );
     self.system.process(target[0]).is_some()
   }
@@ -98,7 +106,7 @@ impl Procs {
     self.system.refresh_processes_specifics(
       ProcessesToUpdate::Some(&target),
       false,
-      ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+      processes_only().with_environ(UpdateKind::Always),
     );
     let environ = self.system.process(target[0])?.environ();
     roots

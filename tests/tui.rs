@@ -434,3 +434,122 @@ fn closing_the_pane_while_attached() {
     "kevin left its full-screen view"
   );
 }
+
+/// M5 "done when", as a person sees it: in the telemetry view a `heavy`
+/// agent's CPU and memory rise, and a `silent` agent's last-output timer
+/// climbs. Then the view's own keys.
+#[test]
+fn the_telemetry_view() {
+  let world = World::new(&[("status.sample_secs", "0.5")]);
+  let mut term = start(&world, 45, 160);
+  world.ok(&[
+    "spawn",
+    "--name",
+    "heavy",
+    "script: silent:1,heavy:6,silent:120",
+  ]);
+  world.ok(&["spawn", "--name", "silent", "script: silent:120"]);
+  term.wait_for_text("2 silent", SOON);
+
+  // The dashboard's own Telemetry box, for the selected agent.
+  term.wait_for_text("output, lines/min, last 10 min", SOON);
+  term.wait_for("cpu and memory figures on the dashboard", SOON, |screen| {
+    let text = screen.text();
+    text.contains("tokens not available yet") && text.contains(" MB · ") && text.contains("cpu ")
+  });
+
+  term.type_text("t");
+  term.wait_for_text(
+    "esc dashboard  │  telemetry  sorted by who is waiting on you",
+    SOON,
+  );
+  term.wait_for_text("All agents (2)", SOON);
+  term.wait_for_text("heavy, last 10 min", SOON);
+  term.wait_for_text("machine cpu", SOON);
+  term.wait_for_text("agent processes", SOON);
+
+  // The row of an agent: its name, then state, last output, waiting, the
+  // graphs with their numbers.
+  fn row_of(text: &str, name: &str) -> Option<String> {
+    let found = text
+      .lines()
+      .find(|l| l.split_whitespace().nth(2) == Some(name) && l.contains(" ago"));
+    found.map(str::to_string)
+  }
+  fn number_before(row: &str, unit: &str) -> Option<f64> {
+    let at = row.find(unit)?;
+    row[..at].split_whitespace().last()?.parse().ok()
+  }
+  // The heavy step: one core busy and 64 MB more, in a child process.
+  term.wait_for("the heavy agent's cpu and memory to rise", SOON, |screen| {
+    let Some(row) = row_of(&screen.text(), "heavy") else {
+      return false;
+    };
+    number_before(&row, "%") >= Some(30.0) && number_before(&row, " MB") >= Some(60.0)
+  });
+  term.wait_for_text("cpu, with child processes", SOON);
+  // And back down when it is over. The chart keeps the peak.
+  term.wait_for(
+    "the heavy agent's cpu to fall back",
+    Duration::from_secs(20),
+    |screen| {
+      let text = screen.text();
+      let Some(row) = row_of(&text, "heavy") else {
+        return false;
+      };
+      number_before(&row, "%") < Some(15.0)
+        && number_before(&row, " MB") < Some(40.0)
+        && text
+          .lines()
+          .any(|l| l.contains("peak") && l.contains("% · avg"))
+    },
+  );
+
+  // The silent agent's timer climbs.
+  let ago = |text: &str| -> Option<u64> {
+    let row = row_of(text, "silent")?;
+    let clock = row[..row.find(" ago")?]
+      .split_whitespace()
+      .last()?
+      .to_string();
+    let (minutes, seconds) = clock.split_once(':')?;
+    Some(minutes.parse::<u64>().ok()? * 60 + seconds.parse::<u64>().ok()?)
+  };
+  term.wait_for("the silent agent's timer", SOON, |screen| {
+    ago(&screen.text()) >= Some(3)
+  });
+  let first = ago(&term.screen.text()).unwrap();
+  term.wait_for("the timer to climb", SOON, |screen| {
+    ago(&screen.text()) > Some(first)
+  });
+
+  // s changes the order, w the time the charts cover.
+  term.type_text("s");
+  term.wait_for_text("sorted by state", SOON);
+  term.type_text("s");
+  term.wait_for_text("sorted by name", SOON);
+  term.type_text("s");
+  term.wait_for_text("sorted by cpu", SOON);
+  term.type_text("s");
+  term.wait_for_text("sorted by who is waiting on you", SOON);
+  term.type_text("w");
+  term.wait_for_text("heavy, last hour", SOON);
+  term.type_text("w");
+  term.wait_for_text("heavy, since start (", SOON);
+  // The selection moves, and the charts follow it.
+  term.type_text("j");
+  term.wait_for_text("silent, since start (", SOON);
+  term.type_text("w");
+  term.wait_for_text("silent, last 10 min", SOON);
+
+  // Enter attaches to the highlighted agent. Detach goes to the dashboard.
+  term.type_text("\r");
+  term.wait_for_text("ctrl-] dashboard  │  silent", SOON);
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (2)", SOON);
+  // And esc leaves the telemetry view.
+  term.type_text("t");
+  term.wait_for_text("All agents (2)", SOON);
+  term.type_text("\x1b");
+  term.wait_for_text("Agents (2)", SOON);
+}

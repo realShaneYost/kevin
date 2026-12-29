@@ -24,6 +24,7 @@ waiting_scan_lines = 6
 waiting_patterns = []              # regexes. Fill in on the work machine (docs/TUNING.md)
 done_grace_secs = 5
 tick_secs = 1                      # how often the manager checks. Tests shorten it
+sample_secs = 2                    # how often CPU and memory are read from the process table
 
 [close]
 auto_close = true

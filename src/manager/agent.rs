@@ -19,6 +19,8 @@ use crate::manager::procs::TagScan;
 use crate::manager::pty::{self, Pty, Spawn};
 use crate::manager::screen::Screen;
 use crate::manager::status::{Patterns, State, Timing, Tracker};
+use crate::manager::telemetry::History;
+use crate::paths;
 
 /// How many chunks of output may wait for the main loop. When it is full the
 /// reader thread blocks, the PTY fills up and the agent's own writes block.
@@ -121,6 +123,10 @@ pub struct Agent {
   /// A short remark shown with the state, such as "closed by you".
   pub note: Option<String>,
   pub screen: Screen,
+  /// Output rate, CPU and memory over time.
+  pub telemetry: History,
+  /// The local time the process ended, as `HH:MM`.
+  pub ended_clock: Option<String>,
   pub closed_by_user: bool,
   tracker: Tracker,
   pty: Option<Pty>,
@@ -164,6 +170,8 @@ impl Agent {
       screen: Screen::new(start.rows, start.cols, start.scrollback),
       closed_by_user: false,
       tracker: Tracker::new(start.now),
+      telemetry: History::new(start.now),
+      ended_clock: None,
       pty: None,
       bytes: None,
       input: None,
@@ -376,7 +384,11 @@ impl Agent {
       match bytes.try_recv() {
         Ok(chunk) => {
           parsed += chunk.len();
+          let lines_before = self.screen.newlines;
           let reply = self.screen.feed(&chunk);
+          self
+            .telemetry
+            .add_lines(now, self.screen.newlines - lines_before);
           if !reply.is_empty() {
             self.write(&reply);
           }
@@ -462,6 +474,7 @@ impl Agent {
     self.check_process(now);
 
     if self.alive() {
+      self.telemetry.advance(now);
       if self.screen.take_change() {
         self.tracker.on_screen_change(now);
       }
@@ -531,6 +544,8 @@ impl Agent {
   fn on_process_end(&mut self, status: ExitStatus, now: Duration) {
     self.exit_code = status.code();
     self.ended = Some(now);
+    self.ended_clock = Some(paths::clock_hm());
+    self.telemetry.end(now);
     self.exit_signal = status.signal();
     self.close = None;
     self.input = None;

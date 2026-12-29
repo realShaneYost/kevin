@@ -8,19 +8,19 @@
 │                                        ││ cwd ~/notes                claims projects/telemetry/… │
 │ ◌ 3 doc-survey          quiet     1:05 │╰────────────────────────────────────────────────────────╯
 │     Survey the Qt model/view notes fo… │╭ Telemetry ─────────────────────────────────────────────╮
-│                                        ││ last output           waiting on you                   │
-│ ✓ 4 build-flags          done     7:31 ││ 3:10 ago              3:10                             │
-│     Compare build flags across targets ││                       ▲ needs an answer                │
-│                                        │╰────────────────────────────────────────────────────────╯
-│ ✗ 5 test-triage        exited     9:20 │╭ Last output ───────────────────────────────────────────╮
-│     Triage the failing unit tests      ││ Read  src/telemetry/uart_task.c                        │
+│                                        ││ last output       waiting on you    lines/min    0 now │
+│ ✓ 4 build-flags          done     7:31 ││ 3:10 ago          3:10                 ▆▆▇▇██▆▆▆▇▂     │
+│     Compare build flags across targets ││                   ▲ needs an answer    ███████████▁▁▁▁ │
+│                                        ││ cpu 3% · mem 212 MB · tokens not available yet         │
+│ ✗ 5 test-triage        exited     9:20 │╰────────────────────────────────────────────────────────╯
+│     Triage the failing unit tests      │╭ Last output ───────────────────────────────────────────╮
+│                                        ││ Read  src/telemetry/uart_task.c                        │
 │                                        ││ Read  src/hal/uart.h                                   │
 │                                        ││ Found two timeouts: 50 ms in uart_task.c, 200 ms in ua │
 │                                        ││ The task uses the 50 ms one. The HAL default is never  │
 │                                        ││                                                        │
 │                                        ││ Which one is intended? I can align both to 50 ms, or m │
 │                                        ││ ? waiting for input                                    │
-│                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯

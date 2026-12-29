@@ -179,6 +179,14 @@ impl World {
     lines.collect::<Vec<_>>().join("\n")
   }
 
+  /// The figures the manager keeps about an agent: output rate, CPU, memory.
+  pub fn telemetry_of(&self, name: &str) -> Value {
+    let reply = self.call(Op::Dump {
+      name: name.to_string(),
+    });
+    reply["telemetry"].clone()
+  }
+
   /// Waits until the agent is in the given state. Panics with its Screen on timeout.
   pub fn wait_state(&self, name: &str, state: State, timeout: Duration) {
     let end = Instant::now() + timeout;

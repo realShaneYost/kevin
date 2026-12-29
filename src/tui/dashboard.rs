@@ -7,9 +7,10 @@ use ratatui_core::style::{Modifier, Style};
 
 use crate::manager::findings::Item;
 use crate::manager::status::State;
+use crate::manager::telemetry::{Stats, TEN_MINUTES};
 use crate::paths::clock_span;
 use crate::tui::canvas::Canvas;
-use crate::tui::text::{clean, rough_span, width, wrap};
+use crate::tui::text::{bytes, clean, count, percent, rough_span, width, wrap};
 use crate::tui::theme::Theme;
 
 /// Under this width the Findings box is dropped.
@@ -41,6 +42,10 @@ pub struct Detail {
   pub note: Option<String>,
   pub last_output_secs: u64,
   pub waiting_secs: Option<u64>,
+  /// Output rate, CPU and memory.
+  pub stats: Stats,
+  /// Lines per minute in each ten seconds of the last ten minutes, oldest first.
+  pub rate: Vec<f64>,
   /// The agent's Screen. The flag marks lines that match a waiting pattern.
   pub screen: Vec<(String, bool)>,
 }
@@ -130,7 +135,7 @@ pub fn render(view: &View, theme: &Theme, buf: &mut Buffer) {
 
   let task_lines: u16 = if area.height >= 36 { 4 } else { 2 };
   let task_height = task_lines + 6;
-  let telemetry_height = 5;
+  let telemetry_height = 6;
   task(
     &mut c,
     view,
@@ -184,41 +189,8 @@ fn top_bar(c: &mut Canvas<'_>, view: &View, area: Rect) {
   let used = used + 3 + c.put(x + used + 3, area.y, "vault ", 6, c.dim());
   c.put(x + used, area.y, &view.vault, area.width / 2, c.text());
 
-  // Counts by state, right-aligned. `closed` counts as done, `failed` with `exited`.
-  let count = |states: &[State]| {
-    view
-      .rows
-      .iter()
-      .filter(|r| states.contains(&r.state))
-      .count()
-  };
-  let groups: [(&[State], State); 6] = [
-    (&[State::Starting], State::Starting),
-    (&[State::Working], State::Working),
-    (&[State::Quiet], State::Quiet),
-    (&[State::NeedsInput], State::NeedsInput),
-    (&[State::Done, State::Closed], State::Done),
-    (&[State::Exited, State::Failed], State::Exited),
-  ];
-  let mut right = area.right() - 1;
-  if view.rows.is_empty() {
-    c.put_right(right, area.y, "no agents", c.dim());
-    return;
-  }
-  for (states, shown) in groups.iter().rev() {
-    let n = count(states);
-    if n == 0 {
-      continue;
-    }
-    right = c.put_right(right, area.y, &format!(" {n} {}", shown.word()), c.text());
-    right = c.put_right(
-      right,
-      area.y,
-      shown.glyph(),
-      Style::new().fg(theme.state(*shown)),
-    );
-    right = right.saturating_sub(3);
-  }
+  let states: Vec<State> = view.rows.iter().map(|r| r.state).collect();
+  c.state_counts(&states, area.x, area.right() - 1, area.y);
 }
 
 fn agents(c: &mut Canvas<'_>, view: &View, area: Rect) {
@@ -422,7 +394,7 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
   };
   // C10: a terminal has one font size, so the large numbers are bold and
   // bright, on a row of their own.
-  let column = 22;
+  let column: u16 = if inner.width >= 80 { 22 } else { 18 };
   c.put(inner.x, inner.y, "last output", column, c.dim());
   if d.alive {
     c.put(
@@ -437,7 +409,7 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
         inner.x,
         inner.y + 2,
         "◌ screen is not changing",
-        column + 6,
+        column * 2 - 1,
         c.dim(),
       );
     }
@@ -455,17 +427,81 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
       column,
       warn.add_modifier(Modifier::BOLD),
     );
-    c.put(x, inner.y + 2, "▲ needs an answer", column, warn);
+    c.put(x, inner.y + 2, "▲ needs an answer", column - 1, warn);
   }
-  // TODO(v2): token accounting would add a number to the line that M5 draws here.
-  if inner.width >= column * 2 + 30 {
-    c.put_right(
-      inner.right(),
-      inner.y,
-      "output rate, cpu and memory",
-      c.dim(),
-    );
-    c.put_right(inner.right(), inner.y + 1, "arrive in phase 3", c.dim());
+
+  // The output rate of the last ten minutes, as bars over two rows.
+  let x = inner.x + column * 2;
+  let room = inner.right().saturating_sub(x);
+  if room >= 10 {
+    let label = match room {
+      46.. => "output, lines/min, last 10 min",
+      30.. => "output, lines/min",
+      _ => "lines/min",
+    };
+    let used = c.put(x, inner.y, label, room, c.dim());
+    let now = format!("{} now", d.stats.rate_now.round() as u64);
+    let both = format!("{now} · peak {}", d.stats.rate_peak.round() as u64);
+    let fits = |text: &str| used + 2 + width(text) as u16 <= room;
+    if let Some(text) = [both, now].iter().find(|text| fits(text)) {
+      c.put_right(inner.right(), inner.y, text, c.dim());
+    }
+    // One bar for each ten seconds when there is room for sixty. Otherwise
+    // each bar covers more, counted back from now.
+    let per = TEN_MINUTES.div_ceil(room as usize);
+    let mut bars: Vec<f64> = d
+      .rate
+      .rchunks(per)
+      .map(|group| group.iter().copied().fold(0.0, f64::max))
+      .collect();
+    bars.reverse();
+    let top = bars.iter().copied().fold(1.0, f64::max);
+    c.bars(Rect::new(x, inner.y + 1, room, 2), &bars, top, theme.title);
+  }
+
+  // One thin line of plain numbers.
+  let y = inner.y + 3;
+  let cpu = match (d.alive, d.stats.cpu) {
+    (true, Some(cpu)) => percent(cpu),
+    (false, _) if d.stats.samples > 0 => format!("peak {}", percent(d.stats.cpu_peak)),
+    _ => "–".to_string(),
+  };
+  let mem = match (d.alive, d.stats.rss) {
+    (true, Some(rss)) => bytes(rss),
+    (false, _) if d.stats.samples > 0 => format!("peak {}", bytes(d.stats.rss_peak)),
+    _ => "–".to_string(),
+  };
+  // TODO(v2): token accounting fills `stats.tokens`, and this shows it.
+  let tokens = d
+    .stats
+    .tokens
+    .map_or("not available yet".to_string(), count);
+  let items = [("cpu", cpu), ("mem", mem), ("tokens", tokens)];
+  let needed: usize = items
+    .iter()
+    .map(|(label, value)| width(label) + 1 + width(value))
+    .sum::<usize>()
+    + 3 * (items.len() - 1);
+  // The hint is also in the key hints below, so it goes first when the
+  // box is narrow.
+  let hint = "full telemetry";
+  let with_hint = needed + 4 + width(hint) + 2 <= inner.width as usize;
+  let limit = if with_hint {
+    inner.right() - (width(hint) as u16 + 4)
+  } else {
+    inner.right()
+  };
+  let mut at = inner.x;
+  for (i, (label, value)) in items.iter().enumerate() {
+    if i > 0 {
+      at += c.put(at, y, " · ", limit.saturating_sub(at), c.dim());
+    }
+    at += c.put(at, y, label, limit.saturating_sub(at), c.dim()) + 1;
+    at += c.put(at, y, value, limit.saturating_sub(at), c.text());
+  }
+  if with_hint {
+    let right = c.put_right(inner.right(), y, hint, c.text());
+    c.put_right(right.saturating_sub(1), y, "t", c.key());
   }
 }
 
