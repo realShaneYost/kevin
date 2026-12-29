@@ -1,0 +1,47 @@
+# kevin.toml: every key is optional. The values below are the defaults.
+#
+# Looked up in this order: --config <path>, ./kevin.toml,
+# ~/.config/kevin/config.toml.
+
+# Where agents start. Normally the notes vault root.
+# Default: the directory kevin is started in.
+# launch_dir = "~/notes"
+
+# How to start one agent. On the work machine: "devin-fed".
+agent_cmd = "devin-fed"
+agent_args = []                    # e.g. ["--permission-mode", "accept-edits"]
+task_delivery = "prompt_file"      # prompt_file | arg | type
+
+findings_dir = "agents/findings"   # relative to launch_dir
+max_agents = 8
+
+# socket = "~/.kevin/kevin.sock"   # KEVIN_SOCKET in the environment wins over this
+
+[status]
+quiet_after_secs = 20              # screen unchanged this long: "quiet"
+waiting_after_secs = 3             # screen unchanged this long: try the waiting patterns
+waiting_scan_lines = 6
+waiting_patterns = []              # regexes. Fill in on the work machine (docs/TUNING.md)
+done_grace_secs = 5
+tick_secs = 1                      # how often the manager checks. Tests shorten it
+
+[close]
+auto_close = true
+exit_input = "/exit\r"
+exit_timeout_secs = 10             # after exit_input, before SIGTERM
+term_timeout_secs = 5              # after SIGTERM, before SIGKILL
+
+[ui]
+detach_key = "ctrl-]"
+scrollback_lines = 5000
+theme = "nord"
+
+[mcp]
+result_max_bytes = 32768
+
+[task]
+# preamble = """..."""             # overrides the built-in preamble. {findings_path} and {task} are filled in.
+# type_after_quiet_secs = 2        # task_delivery = "type": paste once the screen has held still this long
+
+[debug]
+record_pty = false                 # write each agent's raw terminal output to ~/.kevin/pty/

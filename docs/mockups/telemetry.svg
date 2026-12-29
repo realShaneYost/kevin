@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" role="img" aria-label="kevin full telemetry mockup">
+<title>kevin full telemetry mockup</title>
+<defs><clipPath id="frame"><rect width="1200" height="760" rx="8"/></clipPath></defs>
+<g clip-path="url(#frame)">
+<rect width="1200" height="760" fill="#2E3440"/>
+<rect x="0" y="0" width="1200" height="36" fill="#3B4252"/>
+<text x="16" y="22" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0" font-weight="700">esc</tspan><tspan fill="#ECEFF4"> dashboard</tspan><tspan fill="#4C566A">   │   </tspan><tspan fill="#88C0D0" font-weight="700">telemetry</tspan><tspan fill="#C3CCDA">   sorted by who is waiting on you</tspan></text>
+<text x="1184" y="22" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#88C0D0">●</tspan><tspan fill="#D8DEE9"> 2 working    </tspan><tspan fill="#EBCB8B">▲</tspan><tspan fill="#D8DEE9"> 1 needs input    </tspan><tspan fill="#A3BE8C">✓</tspan><tspan fill="#D8DEE9"> 2 done</tspan></text>
+<rect x="16.5" y="56.5" width="1167" height="225" fill="none" rx="4" stroke="#4C566A"/>
+<rect x="28" y="48" width="122" height="16" fill="#2E3440"/>
+<text x="34" y="60" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#81A1C1">All agents (5)</tspan></text>
+<text x="64" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">agent</tspan></text>
+<text x="226" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">state</tspan></text>
+<text x="338" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">last output</tspan></text>
+<text x="450" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">waiting</tspan></text>
+<text x="542" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">output, lines/min</tspan></text>
+<text x="770" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">cpu</tspan></text>
+<text x="922" y="86" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">mem</tspan></text>
+<text x="1164" y="86" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A7B1C2">tokens</tspan></text>
+<rect x="28" y="96" width="1144" height="34" fill="#434C5E" rx="3"/>
+<text x="36" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#EBCB8B">▲</tspan></text>
+<text x="64" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#ECEFF4" font-weight="700">uart-timeout</tspan></text>
+<text x="226" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#EBCB8B">needs input</tspan></text>
+<text x="338" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">3:10 ago</tspan></text>
+<text x="450" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#EBCB8B" font-weight="700">3:10</tspan></text>
+<g fill="#81A1C1"><rect x="542" y="116" width="6" height="6"/><rect x="550" y="112" width="6" height="10"/><rect x="558" y="108" width="6" height="14"/><rect x="566" y="110" width="6" height="12"/><rect x="574" y="112" width="6" height="10"/><rect x="582" y="108" width="6" height="14"/><rect x="590" y="110" width="6" height="12"/><rect x="598" y="116" width="6" height="6"/><rect x="606" y="112" width="6" height="10"/><rect x="614" y="110" width="6" height="12"/><rect x="622" y="108" width="6" height="14"/><rect x="630" y="112" width="6" height="10"/><rect x="638" y="110" width="6" height="12"/><rect x="646" y="116" width="6" height="6"/><rect x="654" y="118" width="6" height="4"/><rect x="662" y="120" width="6" height="2"/><rect x="670" y="120" width="6" height="2"/><rect x="678" y="120" width="6" height="2"/><rect x="686" y="120" width="6" height="2"/><rect x="694" y="120" width="6" height="2"/><rect x="702" y="120" width="6" height="2"/><rect x="710" y="120" width="6" height="2"/><rect x="718" y="120" width="6" height="2"/><rect x="726" y="120" width="6" height="2"/></g>
+<g fill="#88C0D0"><rect x="770" y="116" width="6" height="6"/><rect x="778" y="112" width="6" height="10"/><rect x="786" y="110" width="6" height="12"/><rect x="794" y="108" width="6" height="14"/><rect x="802" y="112" width="6" height="10"/><rect x="810" y="110" width="6" height="12"/><rect x="818" y="118" width="6" height="4"/><rect x="826" y="120" width="6" height="2"/><rect x="834" y="120" width="6" height="2"/><rect x="842" y="120" width="6" height="2"/></g>
+<text x="858" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">3%</tspan></text>
+<g fill="#A3BE8C"><rect x="922" y="118" width="6" height="4"/><rect x="930" y="116" width="6" height="6"/><rect x="938" y="114" width="6" height="8"/><rect x="946" y="112" width="6" height="10"/><rect x="954" y="110" width="6" height="12"/><rect x="962" y="110" width="6" height="12"/><rect x="970" y="108" width="6" height="14"/><rect x="978" y="108" width="6" height="14"/><rect x="986" y="108" width="6" height="14"/><rect x="994" y="108" width="6" height="14"/></g>
+<text x="1010" y="117" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">212 MB</tspan></text>
+<text x="1164" y="117" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D8DEE9">48.2k</tspan></text>
+<text x="36" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">●</tspan></text>
+<text x="64" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">journal-cleanup</tspan></text>
+<text x="226" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">working</tspan></text>
+<text x="338" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">2s ago</tspan></text>
+<text x="450" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">–</tspan></text>
+<g fill="#81A1C1"><rect x="542" y="156" width="6" height="2"/><rect x="550" y="156" width="6" height="2"/><rect x="558" y="156" width="6" height="2"/><rect x="566" y="156" width="6" height="2"/><rect x="574" y="156" width="6" height="2"/><rect x="582" y="156" width="6" height="2"/><rect x="590" y="156" width="6" height="2"/><rect x="598" y="156" width="6" height="2"/><rect x="606" y="156" width="6" height="2"/><rect x="614" y="156" width="6" height="2"/><rect x="622" y="156" width="6" height="2"/><rect x="630" y="156" width="6" height="2"/><rect x="638" y="156" width="6" height="2"/><rect x="646" y="156" width="6" height="2"/><rect x="654" y="154" width="6" height="4"/><rect x="662" y="152" width="6" height="6"/><rect x="670" y="154" width="6" height="4"/><rect x="678" y="148" width="6" height="10"/><rect x="686" y="152" width="6" height="6"/><rect x="694" y="146" width="6" height="12"/><rect x="702" y="148" width="6" height="10"/><rect x="710" y="144" width="6" height="14"/><rect x="718" y="148" width="6" height="10"/><rect x="726" y="146" width="6" height="12"/></g>
+<g fill="#88C0D0"><rect x="770" y="156" width="6" height="2"/><rect x="778" y="156" width="6" height="2"/><rect x="786" y="156" width="6" height="2"/><rect x="794" y="156" width="6" height="2"/><rect x="802" y="156" width="6" height="2"/><rect x="810" y="154" width="6" height="4"/><rect x="818" y="152" width="6" height="6"/><rect x="826" y="150" width="6" height="8"/><rect x="834" y="148" width="6" height="10"/><rect x="842" y="150" width="6" height="8"/></g>
+<text x="858" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">12%</tspan></text>
+<g fill="#A3BE8C"><rect x="922" y="156" width="6" height="2"/><rect x="930" y="156" width="6" height="2"/><rect x="938" y="156" width="6" height="2"/><rect x="946" y="156" width="6" height="2"/><rect x="954" y="156" width="6" height="2"/><rect x="962" y="152" width="6" height="6"/><rect x="970" y="150" width="6" height="8"/><rect x="978" y="148" width="6" height="10"/><rect x="986" y="148" width="6" height="10"/><rect x="994" y="146" width="6" height="12"/></g>
+<text x="1010" y="153" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">188 MB</tspan></text>
+<text x="1164" y="153" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D8DEE9">9.1k</tspan></text>
+<text x="36" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">●</tspan></text>
+<text x="64" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">doc-survey</tspan></text>
+<text x="226" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">working</tspan></text>
+<text x="338" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">14s ago</tspan></text>
+<text x="450" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">–</tspan></text>
+<g fill="#81A1C1"><rect x="542" y="192" width="6" height="2"/><rect x="550" y="192" width="6" height="2"/><rect x="558" y="192" width="6" height="2"/><rect x="566" y="192" width="6" height="2"/><rect x="574" y="192" width="6" height="2"/><rect x="582" y="192" width="6" height="2"/><rect x="590" y="192" width="6" height="2"/><rect x="598" y="192" width="6" height="2"/><rect x="606" y="192" width="6" height="2"/><rect x="614" y="192" width="6" height="2"/><rect x="622" y="192" width="6" height="2"/><rect x="630" y="192" width="6" height="2"/><rect x="638" y="192" width="6" height="2"/><rect x="646" y="192" width="6" height="2"/><rect x="654" y="192" width="6" height="2"/><rect x="662" y="192" width="6" height="2"/><rect x="670" y="192" width="6" height="2"/><rect x="678" y="192" width="6" height="2"/><rect x="686" y="192" width="6" height="2"/><rect x="694" y="192" width="6" height="2"/><rect x="702" y="192" width="6" height="2"/><rect x="710" y="188" width="6" height="6"/><rect x="718" y="182" width="6" height="12"/><rect x="726" y="186" width="6" height="8"/></g>
+<g fill="#88C0D0"><rect x="770" y="192" width="6" height="2"/><rect x="778" y="192" width="6" height="2"/><rect x="786" y="192" width="6" height="2"/><rect x="794" y="192" width="6" height="2"/><rect x="802" y="192" width="6" height="2"/><rect x="810" y="192" width="6" height="2"/><rect x="818" y="192" width="6" height="2"/><rect x="826" y="192" width="6" height="2"/><rect x="834" y="190" width="6" height="4"/><rect x="842" y="188" width="6" height="6"/></g>
+<text x="858" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">6%</tspan></text>
+<g fill="#A3BE8C"><rect x="922" y="192" width="6" height="2"/><rect x="930" y="192" width="6" height="2"/><rect x="938" y="192" width="6" height="2"/><rect x="946" y="192" width="6" height="2"/><rect x="954" y="192" width="6" height="2"/><rect x="962" y="192" width="6" height="2"/><rect x="970" y="192" width="6" height="2"/><rect x="978" y="192" width="6" height="2"/><rect x="986" y="188" width="6" height="6"/><rect x="994" y="186" width="6" height="8"/></g>
+<text x="1010" y="189" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">164 MB</tspan></text>
+<text x="1164" y="189" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D8DEE9">3.4k</tspan></text>
+<text x="36" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">✓</tspan></text>
+<text x="64" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">build-flags</tspan></text>
+<text x="226" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">done 17:42</tspan></text>
+<text x="338" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">–</tspan></text>
+<text x="450" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">–</tspan></text>
+<text x="542" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">2026-12-28-build-flags.md</tspan></text>
+<text x="770" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">exited</tspan></text>
+<text x="922" y="225" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">peak 240 MB</tspan></text>
+<text x="1164" y="225" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D8DEE9">22.7k</tspan></text>
+<text x="36" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">✓</tspan></text>
+<text x="64" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">test-triage</tspan></text>
+<text x="226" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">done 16:10</tspan></text>
+<text x="338" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">–</tspan></text>
+<text x="450" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">–</tspan></text>
+<text x="542" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">2026-12-28-test-triage.md</tspan></text>
+<text x="770" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">exited</tspan></text>
+<text x="922" y="261" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">peak 655 MB</tspan></text>
+<text x="1164" y="261" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D8DEE9">31.0k</tspan></text>
+<rect x="16.5" y="302.5" width="1167" height="381" fill="none" rx="4" stroke="#4C566A"/>
+<rect x="28" y="294" width="270" height="16" fill="#2E3440"/>
+<text x="34" y="306" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#81A1C1">uart-timeout, since start (11:48)</tspan></text>
+<text x="28" y="332" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">output, lines/min</tspan></text>
+<text x="299" y="332" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#81A1C1" font-weight="700">0</tspan></text>
+<line x1="28" y1="391.5" x2="299" y2="391.5" stroke="#3B4252"/>
+<line x1="28" y1="437.5" x2="299" y2="437.5" stroke="#3B4252"/>
+<line x1="28" y1="483.5" x2="299" y2="483.5" stroke="#4C566A"/>
+<text x="28" y="504" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">17:54</tspan></text>
+<text x="299" y="504" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A7B1C2">now</tspan></text>
+<text x="28" y="530" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">peak 41</tspan><tspan fill="#A7B1C2"> · avg 19</tspan></text>
+<g fill="#81A1C1"><rect x="28" y="443" width="6" height="40"/><rect x="37" y="421" width="6" height="62"/><rect x="46" y="393" width="6" height="90"/><rect x="55" y="413" width="6" height="70"/><rect x="64" y="373" width="6" height="110"/><rect x="73" y="399" width="6" height="84"/><rect x="82" y="363" width="6" height="120"/><rect x="91" y="387" width="6" height="96"/><rect x="100" y="423" width="6" height="60"/><rect x="109" y="353" width="6" height="130"/><rect x="118" y="379" width="6" height="104"/><rect x="127" y="395" width="6" height="88"/><rect x="136" y="367" width="6" height="116"/><rect x="145" y="409" width="6" height="74"/><rect x="154" y="385" width="6" height="98"/><rect x="163" y="357" width="6" height="126"/><rect x="172" y="393" width="6" height="90"/><rect x="181" y="413" width="6" height="70"/><rect x="190" y="375" width="6" height="108"/><rect x="199" y="401" width="6" height="82"/><rect x="208" y="429" width="6" height="54"/><rect x="217" y="453" width="6" height="30"/><rect x="226" y="479" width="6" height="4"/><rect x="235" y="481" width="6" height="2"/><rect x="244" y="481" width="6" height="2"/><rect x="253" y="481" width="6" height="2"/><rect x="262" y="481" width="6" height="2"/><rect x="271" y="481" width="6" height="2"/><rect x="280" y="481" width="6" height="2"/><rect x="289" y="481" width="6" height="2"/></g>
+<text x="319" y="332" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">cpu, with child processes</tspan></text>
+<text x="590" y="332" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#88C0D0" font-weight="700">3%</tspan></text>
+<line x1="319" y1="391.5" x2="590" y2="391.5" stroke="#3B4252"/>
+<line x1="319" y1="437.5" x2="590" y2="437.5" stroke="#3B4252"/>
+<line x1="319" y1="483.5" x2="590" y2="483.5" stroke="#4C566A"/>
+<text x="319" y="504" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">17:54</tspan></text>
+<text x="590" y="504" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A7B1C2">now</tspan></text>
+<text x="319" y="530" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">peak 64%</tspan><tspan fill="#A7B1C2"> · avg 21%</tspan></text>
+<polyline transform="translate(319,344)" fill="none" stroke="#88C0D0" stroke-width="2" points="0,104 16,84 32,96 48,52 64,66 80,36 96,70 112,54 128,82 144,44 160,60 176,88 192,122 208,131 224,133 240,132 256,133 270,132"/>
+<text x="610" y="332" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">memory</tspan></text>
+<text x="881" y="332" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A3BE8C" font-weight="700">212 MB</tspan></text>
+<line x1="610" y1="391.5" x2="881" y2="391.5" stroke="#3B4252"/>
+<line x1="610" y1="437.5" x2="881" y2="437.5" stroke="#3B4252"/>
+<line x1="610" y1="483.5" x2="881" y2="483.5" stroke="#4C566A"/>
+<text x="610" y="504" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">17:54</tspan></text>
+<text x="881" y="504" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A7B1C2">now</tspan></text>
+<text x="610" y="530" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">peak 214 MB</tspan><tspan fill="#A7B1C2"> · start 96 MB</tspan></text>
+<g transform="translate(610,344)"><path d="M0,112 L32,104 L64,96 L96,80 L128,72 L160,60 L192,56 L224,57 L270,57 L270,139 L0,139 Z" fill="#A3BE8C" fill-opacity="0.22"/><polyline fill="none" stroke="#A3BE8C" stroke-width="2" points="0,112 32,104 64,96 96,80 128,72 160,60 192,56 224,57 270,57"/></g>
+<text x="901" y="332" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">tokens, running total</tspan></text>
+<text x="1172" y="332" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D6B8D0" font-weight="700">48.2k</tspan></text>
+<line x1="901" y1="391.5" x2="1172" y2="391.5" stroke="#3B4252"/>
+<line x1="901" y1="437.5" x2="1172" y2="437.5" stroke="#3B4252"/>
+<line x1="901" y1="483.5" x2="1172" y2="483.5" stroke="#4C566A"/>
+<text x="901" y="504" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">17:54</tspan></text>
+<text x="1172" y="504" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A7B1C2">now</tspan></text>
+<text x="901" y="530" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">0 in the last 3 min</tspan><tspan fill="#A7B1C2"> · if reported</tspan></text>
+<polyline transform="translate(901,344)" fill="none" stroke="#B48EAD" stroke-width="2" points="0,134 24,134 24,120 52,120 52,102 84,102 84,88 110,88 110,66 142,66 142,48 170,48 170,34 198,34 198,26 270,26"/>
+<line x1="28" y1="624.5" x2="1172" y2="624.5" stroke="#3B4252"/>
+<text x="28" y="648" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">last output</tspan></text>
+<text x="28" y="668" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">3:10 ago</tspan></text>
+<text x="222" y="648" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">waiting on you</tspan></text>
+<text x="222" y="668" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#EBCB8B" font-weight="700">3:10</tspan></text>
+<text x="416" y="648" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">uptime</tspan></text>
+<text x="416" y="668" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">11:48</tspan></text>
+<text x="610" y="648" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">child processes</tspan></text>
+<text x="610" y="668" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">0</tspan></text>
+<text x="804" y="648" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">output total</tspan></text>
+<text x="804" y="668" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">1,284 lines</tspan></text>
+<text x="998" y="648" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">pid</tspan></text>
+<text x="998" y="668" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">48213</tspan></text>
+<line x1="0" y1="696.5" x2="1200" y2="696.5" stroke="#4C566A"/>
+<text x="16" y="717" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">wsl cpu </tspan><tspan fill="#D8DEE9">18%</tspan><tspan fill="#A7B1C2"> · mem </tspan><tspan fill="#D8DEE9">6.1 of 16 GB</tspan><tspan fill="#A7B1C2"> · agent processes </tspan><tspan fill="#D8DEE9">3</tspan></text>
+<text x="1184" y="717" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#A3BE8C">●</tspan><tspan fill="#D8DEE9"> mcp server up 6h 42m</tspan><tspan fill="#A7B1C2"> · 14 calls today</tspan></text>
+<rect x="0" y="728" width="1200" height="32" fill="#3B4252"/>
+<text x="16" y="749" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0" font-weight="700">↑↓</tspan><tspan fill="#D8DEE9"> select    </tspan><tspan fill="#88C0D0" font-weight="700">enter</tspan><tspan fill="#D8DEE9"> attach    </tspan><tspan fill="#88C0D0" font-weight="700">s</tspan><tspan fill="#D8DEE9"> change sort    </tspan><tspan fill="#88C0D0" font-weight="700">w</tspan><tspan fill="#D8DEE9"> time window    </tspan><tspan fill="#88C0D0" font-weight="700">esc</tspan><tspan fill="#D8DEE9"> dashboard    </tspan></text>
+</g>
+</svg>

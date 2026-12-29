@@ -1,0 +1,14 @@
+# Config for trying kevin against the bundled fake agent.
+#
+#   cargo build --release --locked
+#   ./target/release/kevin --config kevin.dev.toml
+#
+# Agents start in this directory and write findings under target/, which git ignores.
+
+agent_cmd = "fake-agent"           # found next to the kevin binary
+findings_dir = "target/dev-findings"
+
+[status]
+quiet_after_secs = 8
+waiting_patterns = ['\? waiting for input']
+done_grace_secs = 2

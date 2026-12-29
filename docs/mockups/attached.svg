@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" role="img" aria-label="kevin attached view mockup">
+<title>kevin attached view mockup</title>
+<defs><clipPath id="frame"><rect width="1200" height="760" rx="8"/></clipPath></defs>
+<g clip-path="url(#frame)">
+<rect width="1200" height="760" fill="#2E3440"/>
+<rect x="0" y="0" width="1200" height="36" fill="#434C5E"/>
+<text x="16" y="22" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0" font-weight="700">ctrl-]</tspan><tspan fill="#ECEFF4"> dashboard</tspan><tspan fill="#4C566A">   │   </tspan><tspan fill="#ECEFF4" font-weight="700">uart-timeout</tspan><tspan fill="#EBCB8B">   ▲ needs input</tspan><tspan fill="#D8DEE9">   11:48</tspan></text>
+<text x="1184" y="22" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#D8DEE9">agent 2 of 5</tspan></text>
+<text x="28" y="74" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#81A1C1" font-weight="700">&gt;</tspan></text>
+<text x="46" y="74" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#ECEFF4">Trace the UART timeout in the telemetry task. Find where the timeout is set and whether both</tspan></text>
+<text x="46" y="94" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#ECEFF4">values are used.</tspan></text>
+<text x="28" y="130" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">✓</tspan><tspan fill="#A7B1C2"> Read</tspan><tspan fill="#D8DEE9"> src/telemetry/uart_task.c</tspan></text>
+<text x="28" y="150" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">✓</tspan><tspan fill="#A7B1C2"> Read</tspan><tspan fill="#D8DEE9"> src/hal/uart.h</tspan></text>
+<text x="28" y="170" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A3BE8C">✓</tspan><tspan fill="#A7B1C2"> Search</tspan><tspan fill="#D8DEE9"> "TIMEOUT_MS"</tspan><tspan fill="#A7B1C2"> 4 matches in 3 files</tspan></text>
+<text x="28" y="210" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">I found two timeouts that are meant to describe the same wait.</tspan></text>
+<rect x="28" y="218" width="860" height="56" fill="#3B4252" rx="4"/>
+<text x="40" y="240" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">uart_task.c:88  </tspan><tspan fill="#81A1C1">#define</tspan><tspan fill="#D8DEE9"> TLM_UART_TIMEOUT_MS </tspan><tspan fill="#EBCB8B">50</tspan></text>
+<text x="40" y="260" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">uart.h:31       </tspan><tspan fill="#81A1C1">#define</tspan><tspan fill="#D8DEE9"> UART_DEFAULT_TIMEOUT_MS </tspan><tspan fill="#EBCB8B">200</tspan></text>
+<text x="28" y="296" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#D8DEE9">The telemetry task passes 50 ms on every read, so the HAL default of 200 ms is never used on this path.</tspan></text>
+<text x="28" y="332" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#EBCB8B">▲ Which one is intended?</tspan></text>
+<text x="28" y="352" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">1</tspan><tspan fill="#D8DEE9"> Align both to 50 ms</tspan></text>
+<text x="28" y="372" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">2</tspan><tspan fill="#D8DEE9"> Make the task use the HAL default of 200 ms</tspan></text>
+<text x="28" y="392" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0">3</tspan><tspan fill="#D8DEE9"> Leave the code and record it in the findings</tspan></text>
+<rect x="28.5" y="640.5" width="1143" height="41" fill="none" rx="4" stroke="#88C0D0"/>
+<text x="41" y="666" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#88C0D0" font-weight="700">›</tspan></text>
+<text x="59" y="666" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#ECEFF4">3, and note which callers still rely on the default</tspan><tspan fill="#D8DEE9"> █</tspan></text>
+<text x="28" y="702" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#A7B1C2">Your keys go straight to this agent.</tspan></text>
+<rect x="0" y="728" width="1200" height="32" fill="#3B4252"/>
+<text x="24" y="749" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#C3CCDA">1</tspan><tspan fill="#D8DEE9"> journal-cleanup </tspan><tspan fill="#88C0D0">●</tspan></text>
+<rect x="191" y="734" width="141" height="20" fill="#4C566A" rx="3"/>
+<text x="199" y="749" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#ECEFF4" font-weight="700">2</tspan><tspan fill="#ECEFF4" font-weight="700"> uart-timeout </tspan><tspan fill="#EBCB8B">▲</tspan></text>
+<text x="350" y="749" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#C3CCDA">3</tspan><tspan fill="#D8DEE9"> doc-survey </tspan><tspan fill="#88C0D0">●</tspan></text>
+<text x="486" y="749" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#C3CCDA">4</tspan><tspan fill="#D8DEE9"> build-flags </tspan><tspan fill="#A3BE8C">✓</tspan></text>
+<text x="629" y="749" font-size="13" text-anchor="start" xml:space="preserve"><tspan fill="#C3CCDA">5</tspan><tspan fill="#D8DEE9"> test-triage </tspan><tspan fill="#A3BE8C">✓</tspan></text>
+<text x="1184" y="749" font-size="13" text-anchor="end" xml:space="preserve"><tspan fill="#88C0D0" font-weight="700">ctrl-]</tspan><tspan fill="#D8DEE9"> then </tspan><tspan fill="#88C0D0" font-weight="700">1-5</tspan><tspan fill="#D8DEE9"> to jump</tspan></text>
+</g>
+</svg>

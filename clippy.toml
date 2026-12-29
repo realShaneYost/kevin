@@ -1,0 +1,14 @@
+# Kevin makes no network connections (docs/PLAN.md section 11).
+# These rules make `cargo clippy -- -D warnings` fail if network code is ever added.
+disallowed-types = [
+  { path = "std::net::TcpStream", reason = "kevin makes no network connections" },
+  { path = "std::net::TcpListener", reason = "kevin makes no network connections" },
+  { path = "std::net::UdpSocket", reason = "kevin makes no network connections" },
+  { path = "std::net::SocketAddr", reason = "kevin makes no network connections" },
+  { path = "std::net::IpAddr", reason = "kevin makes no network connections" },
+  { path = "std::net::Ipv4Addr", reason = "kevin makes no network connections" },
+  { path = "std::net::Ipv6Addr", reason = "kevin makes no network connections" },
+]
+disallowed-methods = [
+  { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "kevin never looks up a host name" },
+]
