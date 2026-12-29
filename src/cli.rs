@@ -47,8 +47,9 @@ pub fn run(command: Command, loaded: &Loaded) -> i32 {
         report::list(&r)
       }
     }),
-    Command::Result { name } => call(Op::Result { name: name.clone() })
-      .map(|r| report::result(&r, &name, loaded.config.mcp.result_max_bytes)),
+    Command::Result { name } => {
+      call(Op::Result { name: name.clone() }).map(|r| report::result(&r, &name))
+    }
     Command::Close { name } => {
       call(Op::Close { name }).map(|r| r["message"].as_str().unwrap_or("ok").to_string())
     }

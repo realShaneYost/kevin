@@ -7,11 +7,13 @@
 pub mod args;
 pub mod cli;
 pub mod config;
+pub mod doctor;
 pub mod error;
 pub mod fake;
 pub mod ipc;
 pub mod logfile;
 pub mod manager;
+pub mod mcp;
 pub mod paths;
 pub mod report;
 pub mod tui;

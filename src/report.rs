@@ -74,7 +74,7 @@ pub fn list(reply: &Value) -> String {
 }
 
 /// The reply to `result`: the findings, or where the agent stands.
-pub fn result(reply: &Value, name: &str, max_bytes: usize) -> String {
+pub fn result(reply: &Value, name: &str) -> String {
   let path = text_of(reply, "findings_path");
   if reply["finished"].as_bool() == Some(true) {
     if reply["missing"].as_bool() == Some(true) {
@@ -82,6 +82,7 @@ pub fn result(reply: &Value, name: &str, max_bytes: usize) -> String {
     }
     let mut out = text_of(reply, "text").to_string();
     if reply["truncated"].as_bool() == Some(true) {
+      let max_bytes = reply["max_bytes"].as_u64().unwrap_or(0);
       out.push_str(&format!(
         "\n\n[Cut at {max_bytes} bytes. The full findings file is {path}.]"
       ));
@@ -163,26 +164,25 @@ mod tests {
   #[test]
   fn results() {
     let done = json!({"finished": true, "findings_path": "f/a.md", "text": "All good.\n", "truncated": false});
-    assert_eq!(result(&done, "a", 100), "All good.\n");
-    let cut =
-      json!({"finished": true, "findings_path": "f/a.md", "text": "All", "truncated": true});
+    assert_eq!(result(&done, "a"), "All good.\n");
+    let cut = json!({"finished": true, "findings_path": "f/a.md", "text": "All", "truncated": true, "max_bytes": 3});
     assert_eq!(
-      result(&cut, "a", 3),
+      result(&cut, "a"),
       "All\n\n[Cut at 3 bytes. The full findings file is f/a.md.]"
     );
     let gone = json!({"finished": true, "findings_path": "f/a.md", "missing": true});
     assert_eq!(
-      result(&gone, "a", 3),
+      result(&gone, "a"),
       "Agent a finished, but its findings file f/a.md is not there any more."
     );
     let waiting = json!({"finished": false, "state": "needs_input", "running_secs": 61, "last_output_secs": 7, "tail": ["Which one?  ", "? waiting for input"]});
     assert_eq!(
-      result(&waiting, "a", 3),
+      result(&waiting, "a"),
       "Agent a has not finished. State: needs input. Running 1:01, last output 0:07 ago.\nThe last lines of its screen:\n  Which one?\n  ? waiting for input"
     );
     let dead = json!({"finished": false, "state": "exited", "note": "exit code 3", "tail": []});
     assert_eq!(
-      result(&dead, "a", 3),
+      result(&dead, "a"),
       "Agent a ended without writing findings (exit code 3)."
     );
   }

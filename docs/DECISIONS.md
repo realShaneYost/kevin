@@ -33,3 +33,14 @@ Choices made while building, where the spec was silent. One line each. The large
 - Under 110 columns the key hints use smaller gaps, so that `q quit` stays visible at the minimum width of 100.
 - A failed start through `spawn` (the agent program is not found or cannot be run) is checked before the terminal is opened, so the caller gets the reason at once (C15). A program that is found but fails inside `exec` is reported as `failed` when it ends.
 - The fake agent waits up to 300 ms for the terminal's answer to its cursor question before it runs its script, as real full-screen programs do.
+
+## M2
+
+- The shim answers `initialize` with the protocol version the client asked for, as `tools/hello_mcp.py` does, and with `2024-11-05` when the client names none.
+- The shim starts even when the config file cannot be read. Each tool call then returns the reason as an error result, so the main session can tell the user. A shim that refused to start would only show up as "server failed" in the agent CLI.
+- Inside an agent (`KEVIN_AGENT` set) the shim lists no tools, and a `tools/call` made anyway gets an error result that says why. It also does not send `hello`, so it is not mistaken for the main session's shim.
+- A call to a tool kevin does not have is an error result, not a JSON-RPC error, like every other tool failure (spec 9.4).
+- The `result` reply carries the size cap the manager applied, so the "cut at N bytes" note is right even if the shim and the manager read different configs.
+- `kevin doctor` runs two live checks with kevin's own program: it starts `kevin --version` on a pseudo-terminal and reads the output, and it starts a tagged test process (`kevin __nap`, which only sleeps) and looks for it in the process table. Both end within a second. These are the two mechanisms that differ most between machines, and the second is what stopping leftover processes depends on.
+- `kevin doctor` changes nothing: it does not create the findings directory or kevin's own directory. A manager that is not running is a note, not a failure. The exit code is 1 when a check failed.
+- `ping` reports whether a shim has said hello and how many calls came through it. The tests use this, and `doctor` could later.

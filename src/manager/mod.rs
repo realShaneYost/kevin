@@ -329,41 +329,6 @@ impl Manager {
     (rel, abs)
   }
 
-  /// Finds the agent program: a path as given, else on `PATH`, else next to
-  /// the kevin program itself (C8).
-  fn resolve_agent_cmd(&self) -> std::result::Result<PathBuf, String> {
-    let cmd = &self.loaded.config.agent_cmd;
-    let is_program = |p: &Path| {
-      p.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
-    if cmd.contains('/') {
-      let path = paths::expand_tilde(cmd);
-      let path = if path.is_absolute() {
-        path
-      } else {
-        self.loaded.launch_dir.join(path)
-      };
-      return if is_program(&path) {
-        Ok(path)
-      } else {
-        Err(format!(
-          "agent_cmd {} is not a program that can be run",
-          path.display()
-        ))
-      };
-    }
-    let on_path = std::env::var_os("PATH")
-      .into_iter()
-      .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>());
-    let beside = self.helper.parent().map(Path::to_path_buf);
-    on_path
-      .chain(beside)
-      .map(|dir| dir.join(cmd))
-      .find(|candidate| is_program(candidate))
-      .ok_or_else(|| format!("agent_cmd \"{cmd}\" was not found on PATH"))
-  }
-
   /// Writes the task file and builds the agent's command line.
   fn command_line(
     &self,
@@ -373,7 +338,7 @@ impl Manager {
     findings_rel: &str,
     findings_abs: &Path,
   ) -> std::result::Result<CommandLine, String> {
-    let program = self.resolve_agent_cmd()?;
+    let program = resolve_agent_cmd(&self.loaded, &self.helper)?;
     let full = self
       .loaded
       .preamble()
@@ -574,6 +539,8 @@ impl Manager {
         "uptime_secs": self.now().as_secs(),
         "launch_dir": self.loaded.launch_dir,
         "findings_dir": self.loaded.findings_dir(),
+        "shim_up": self.shim.since.is_some(),
+        "shim_calls": self.shim.calls,
       }),
       Op::Hello => {
         self.shim.since = Some(self.now());
@@ -630,7 +597,7 @@ impl Manager {
       path, max,
     ) {
       Ok((text, truncated)) => json!({
-        "ok": true, "finished": true, "state": state, "findings_path": shown, "text": text, "truncated": truncated,
+        "ok": true, "finished": true, "state": state, "findings_path": shown, "text": text, "truncated": truncated, "max_bytes": max,
       }),
       Err(_) => {
         json!({"ok": true, "finished": true, "state": state, "findings_path": shown, "missing": true})
@@ -671,6 +638,44 @@ impl Manager {
       None => ipc::error(format!("No agent named {name}. {}", self.known_agents())),
     }
   }
+}
+
+/// Finds the agent program: a path as given, else on `PATH`, else next to
+/// the kevin program itself (C8).
+pub fn resolve_agent_cmd(
+  loaded: &Loaded,
+  kevin_program: &Path,
+) -> std::result::Result<PathBuf, String> {
+  let cmd = &loaded.config.agent_cmd;
+  let is_program = |p: &Path| {
+    p.metadata()
+      .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+  };
+  if cmd.contains('/') {
+    let path = paths::expand_tilde(cmd);
+    let path = if path.is_absolute() {
+      path
+    } else {
+      loaded.launch_dir.join(path)
+    };
+    return if is_program(&path) {
+      Ok(path)
+    } else {
+      Err(format!(
+        "agent_cmd {} is not a program that can be run",
+        path.display()
+      ))
+    };
+  }
+  let on_path = std::env::var_os("PATH")
+    .into_iter()
+    .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>());
+  let beside = kevin_program.parent().map(Path::to_path_buf);
+  on_path
+    .chain(beside)
+    .map(|dir| dir.join(cmd))
+    .find(|candidate| is_program(candidate))
+    .ok_or_else(|| format!("agent_cmd \"{cmd}\" was not found on PATH"))
 }
 
 fn start_signal_thread(events: Sender<Event>) -> Result<()> {

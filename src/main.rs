@@ -14,6 +14,16 @@ fn main() {
   if raw.first().is_some_and(|a| a == pty::EXEC_STEP) {
     pty::exec_step(&raw[1..]);
   }
+  // The hidden step `kevin doctor` uses as a harmless test process.
+  if raw.first().is_some_and(|a| a == kevin::doctor::NAP_STEP) {
+    let secs = raw
+      .get(1)
+      .and_then(|s| s.to_str())
+      .and_then(|s| s.parse().ok())
+      .unwrap_or(1);
+    std::thread::sleep(std::time::Duration::from_secs(secs));
+    return;
+  }
 
   let words: Vec<String> = raw
     .iter()
@@ -39,6 +49,10 @@ fn run(cli: args::Cli) -> i32 {
       println!("kevin {}", env!("CARGO_PKG_VERSION"));
       0
     }
+    Command::Doctor => kevin::doctor::run(cli.config.as_deref()),
+    // The shim must come up even with a broken config, so that the main
+    // session gets the reason as a tool result.
+    Command::Mcp => kevin::mcp::run(Loaded::load(cli.config.as_deref()).map_err(|e| e.to_string())),
     command => {
       let loaded = match Loaded::load(cli.config.as_deref()) {
         Ok(loaded) => loaded,
@@ -56,10 +70,6 @@ fn run(cli: args::Cli) -> i32 {
               1
             }
           }
-        }
-        Command::Mcp | Command::Doctor => {
-          eprintln!("kevin: {command:?} is not built yet");
-          1
         }
         client => kevin::cli::run(client, &loaded),
       }
