@@ -132,6 +132,24 @@ impl Manager {
     })
   }
 
+  /// Which config the manager runs on, for error messages. The usual cause
+  /// of a wrong `agent_cmd` is a manager started without its config file.
+  pub fn config_hint(&self) -> String {
+    match &self.loaded.source {
+      Some(path) => format!("The manager's config file is {}", paths::display_tilde(path)),
+      None => "The manager found no config file and is using the built-in defaults. Restart it with --config <file>".to_string(),
+    }
+  }
+
+  /// What is wrong with the setup, if agents could not be started right now.
+  pub fn startup_problem(&self) -> Option<String> {
+    let problem = resolve_agent_cmd(&self.loaded, &self.helper).err()?;
+    Some(format!(
+      "Agents cannot start: {problem}. {}.",
+      self.config_hint()
+    ))
+  }
+
   /// The manager's clock: time since it started.
   pub fn now(&self) -> Duration {
     self.started.elapsed()
@@ -338,7 +356,8 @@ impl Manager {
     findings_rel: &str,
     findings_abs: &Path,
   ) -> std::result::Result<CommandLine, String> {
-    let program = resolve_agent_cmd(&self.loaded, &self.helper)?;
+    let program = resolve_agent_cmd(&self.loaded, &self.helper)
+      .map_err(|e| format!("{e}. {}", self.config_hint()))?;
     let full = self
       .loaded
       .preamble()
@@ -738,6 +757,14 @@ fn main_loop(
   };
   let mut manager = Manager::new(loaded, events, agent_size)?;
   manager.refresh_findings();
+  // Say so at once, not at the first spawn from another pane.
+  if let Some(problem) = manager.startup_problem() {
+    log::warn!("{problem}");
+    match &mut ui {
+      Some(ui) => ui.set_notice(problem),
+      None => eprintln!("kevin: {problem}"),
+    }
+  }
 
   let mut next_tick = Instant::now() + manager.tick_interval();
   let mut last_frame = Instant::now() - FRAME;

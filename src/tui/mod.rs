@@ -105,6 +105,11 @@ impl Tui {
     })
   }
 
+  /// Shows a line in place of the key hints until the next key.
+  pub fn set_notice(&mut self, text: String) {
+    self.notice = Some(text);
+  }
+
   /// (rows, cols) an agent's terminal gets: the pane minus the two bars of
   /// the attached view, so nothing jumps when the user attaches.
   pub fn agent_size(&self) -> (u16, u16) {

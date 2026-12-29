@@ -169,3 +169,18 @@ fn without_a_terminal_it_says_what_to_do() {
   );
   assert!(!world.socket.exists(), "the socket is not left behind");
 }
+
+/// A manager started without its config says so on the dashboard, before
+/// anyone tries to spawn from another pane.
+#[test]
+fn a_missing_agent_command_is_shown_at_startup() {
+  let world = World::new(&[("agent_cmd", "\"no-such-agent-cli\"")]);
+  let mut term = start(&world, 30, 200);
+  term.wait_for_text(
+    "Agents cannot start: agent_cmd \"no-such-agent-cli\" was not found on PATH.",
+    SOON,
+  );
+  term.wait_for_text("The manager's config file is", SOON);
+  term.type_text("q");
+  term.wait_exit(SOON);
+}

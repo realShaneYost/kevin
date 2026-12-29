@@ -294,9 +294,14 @@ fn only_one_manager_per_socket() {
 fn an_agent_command_that_does_not_exist() {
   let kevin = Kevin::start_with(&[("agent_cmd", "\"no-such-agent-cli\"")]);
   let error = kevin.fails(&["spawn", "--name", "ghost", "do something"]);
+  // The reason, and which config the manager runs on.
+  let config = kevin::paths::display_tilde(&kevin.config);
   assert_eq!(
     error.trim(),
-    "kevin: Could not start agent ghost: agent_cmd \"no-such-agent-cli\" was not found on PATH."
+    format!(
+      "kevin: Could not start agent ghost: agent_cmd \"no-such-agent-cli\" was not found on PATH. \
+       The manager's config file is {config}."
+    )
   );
   // C15: the row stays, marked failed.
   let ghost = kevin.agent("ghost");
