@@ -1,0 +1,28 @@
+ kevin   vault ~/notes            ● 1 working   ◌ 1 quiet   ▲ 1 needs input   ✓ 1 done   ✗ 1 exited
+╭ Agents (5) ────────────────────────────╮╭ Task ──────────────────────────────────────────────────╮
+│ ▲ 2 uart-timeout  needs input    11:48 ││ uart-timeout   ▲ needs input             running 11:48 │
+│     Trace the UART timeout in the tel… ││ Trace the UART timeout in the telemetry task. Find     │
+│                                        ││ where the timeout is set and whether both values are … │
+│ ● 1 journal-cleanup   working     4:12 ││                                                        │
+│     Clean up the Dec 22 daily note     ││ started 17:54              pid 48213                   │
+│                                        ││ cwd ~/notes                claims projects/telemetry/… │
+│ ◌ 3 doc-survey          quiet     1:05 │╰────────────────────────────────────────────────────────╯
+│     Survey the Qt model/view notes fo… │╭ Telemetry ─────────────────────────────────────────────╮
+│                                        ││ last output           waiting on you                   │
+│ ✓ 4 build-flags          done     7:31 ││ 3:10 ago              3:10                             │
+│     Compare build flags across targets ││                       ▲ needs an answer                │
+│                                        │╰────────────────────────────────────────────────────────╯
+│ ✗ 5 test-triage        exited     9:20 │╭ Last output ───────────────────────────────────────────╮
+│     Triage the failing unit tests      ││ Read  src/telemetry/uart_task.c                        │
+│                                        ││ Read  src/hal/uart.h                                   │
+│                                        ││ Found two timeouts: 50 ms in uart_task.c, 200 ms in ua │
+│                                        ││ The task uses the 50 ms one. The HAL default is never  │
+│                                        ││                                                        │
+│                                        ││ Which one is intended? I can align both to 50 ms, or m │
+│                                        ││ ? waiting for input                                    │
+│                                        ││                                                        │
+│                                        ││                                                        │
+│                                        ││                                                        │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+ ● mcp shim up 6h 42m · stdio · tools spawn_agent list_agents get_result                   14 calls
+ ↑↓ select  enter attach  1-9 attach  t telemetry  n new  x close  d dismiss  f findings  q quit

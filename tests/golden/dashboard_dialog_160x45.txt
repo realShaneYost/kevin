@@ -1,0 +1,45 @@
+ kevin   vault ~/notes                                                                        ● 1 working   ◌ 1 quiet   ▲ 1 needs input   ✓ 1 done   ✗ 1 exited
+╭ Agents (5) ───────────────────────────────────────────╮╭ Task ───────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ▲ 2 uart-timeout                 needs input    11:48 ││ test-triage   ✗ exited · exit code 3                                                       ran 9:20 │
+│     Trace the UART timeout in the telemetry task      ││ Triage the failing unit tests                                                                       │
+│                                                       ││                                                                                                     │
+│ ● 1 journal-cleanup                  working     4:12 ││                                                                                                     │
+│     Clean up the Dec 22 daily note                    ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│ ◌ 3 doc-survey                         quiet     1:05 ││ started 16:01                                    pid 47001                                          │
+│     Survey the Qt model/view notes for gaps           ││ cwd ~/notes                                      claims none                                        │
+│                                                       │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
+│ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
+│     Compare build flags across targets                ││ last output                                                             output rate, cpu and memory │
+│                                                       ││ ended                                                                             arrive in phase 3 │
+│ ✗ 5 test-triage                       exited     9:20 ││                                                                                                     │
+│     Triage the failing unit tests                     │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╰───────────────────────────────────────────────────────╯╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
+╭ Findings ─────────────────────────────────────────────╮│ Nothing on its screen yet.                                                                          │
+│ ~/notes/agents/findings/                              ││                                                                                                     │
+│                                                    ╭ Close agent ──────────────────────────────────────╮                                                     │
+│ 2026-12-28-build-flags.md                       17:│                                                   │                                                     │
+│ Debug and release differ only in the -O level and o│ uart-timeout has not finished. Close it anyway?   │                                                     │
+│ LTO flag.                                          │                                                   │                                                     │
+│                                                    │ y close    n keep it running                      │                                                     │
+│ 2026-12-28-test-triage.md                       16:│                                                   │                                                     │
+│ 3 of 4 failures share one stale fixture. One is a  ╰───────────────────────────────────────────────────╯                                                     │
+│ real regression.                                      ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│ 2026-12-28-notes-index.md                       14:55 ││                                                                                                     │
+│ Rebuilt the project index. 6 dead links listed.       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+│                                                       ││                                                                                                     │
+╰───────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ○ no mcp shim seen yet · socket ~/.kevin/kevin.sock                                                                                                     1 call
+ ↑↓ select   enter attach   1-9 attach   t telemetry   n new   x close   d dismiss   f findings   q quit

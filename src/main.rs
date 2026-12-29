@@ -5,7 +5,7 @@ use std::ffi::OsString;
 
 use kevin::args::{self, Command};
 use kevin::config::Loaded;
-use kevin::manager::pty;
+use kevin::manager::{self, Options, pty};
 
 fn main() {
   // The hidden step that starts an agent on its PTY. It must run before
@@ -39,7 +39,7 @@ fn run(cli: args::Cli) -> i32 {
       println!("kevin {}", env!("CARGO_PKG_VERSION"));
       0
     }
-    other => {
+    command => {
       let loaded = match Loaded::load(cli.config.as_deref()) {
         Ok(loaded) => loaded,
         Err(e) => {
@@ -47,9 +47,22 @@ fn run(cli: args::Cli) -> i32 {
           return 2;
         }
       };
-      let _ = loaded;
-      eprintln!("kevin: {other:?} is not built yet");
-      1
+      match command {
+        Command::Manager { headless, size } => {
+          match manager::run(loaded, Options { headless, size }) {
+            Ok(code) => code,
+            Err(e) => {
+              eprintln!("kevin: {e}");
+              1
+            }
+          }
+        }
+        Command::Mcp | Command::Doctor => {
+          eprintln!("kevin: {command:?} is not built yet");
+          1
+        }
+        client => kevin::cli::run(client, &loaded),
+      }
     }
   }
 }

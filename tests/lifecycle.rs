@@ -1,0 +1,417 @@
+//! Agents from start to end, through a real headless manager and the fake
+//! agent. The checks for processes left behind matter most here.
+
+mod common;
+
+use std::time::Duration;
+
+use common::{Kevin, World, wait_until};
+use kevin::ipc::{Op, Request, client};
+use kevin::manager::procs::Procs;
+use kevin::manager::status::State;
+use rustix::process::Signal;
+
+const SOON: Duration = Duration::from_secs(10);
+
+/// M1 "done when": three fake agents reach the right end states.
+#[test]
+fn three_agents_reach_their_end_states() {
+  let mut kevin = Kevin::start();
+  let said = kevin.spawn_agent("crasher", "crash:3");
+  assert_eq!(
+    said.trim(),
+    format!(
+      "Started agent crasher. It will write its findings to findings/{}-crasher.md. You do not need to wait for it.",
+      kevin::paths::today()
+    )
+  );
+  kevin.spawn_agent("leaver", "work:60");
+  kevin.spawn_agent("closed", "work:60");
+
+  kevin.wait_state("crasher", State::Exited, SOON);
+  let crasher = kevin.agent("crasher");
+  assert_eq!(crasher.exit_code, Some(3));
+  assert_eq!(crasher.note.as_deref(), Some("exit code 3"));
+
+  kevin.wait_state("leaver", State::Working, SOON);
+  kevin.wait_state("closed", State::Working, SOON);
+  let numbers: Vec<usize> = kevin.agents().iter().map(|a| a.number).collect();
+  assert_eq!(numbers, [1, 2, 3]);
+
+  // Typed into its terminal, as a user would.
+  kevin.ok(&["send", "leaver", "/exit\\r"]);
+  kevin.wait_state("leaver", State::Exited, SOON);
+  assert_eq!(kevin.agent("leaver").exit_code, Some(0));
+
+  let closed_pid = kevin.agent("closed").pid.expect("pid");
+  assert_eq!(
+    kevin.ok(&["close", "closed"]).trim(),
+    "Closing agent closed."
+  );
+  kevin.wait_state("closed", State::Exited, SOON);
+  assert_eq!(kevin.agent("closed").note.as_deref(), Some("closed by you"));
+  assert!(
+    !Procs::new().unwrap().exists(closed_pid),
+    "the closed agent's process is gone"
+  );
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(3));
+
+  let list = kevin.ok(&["list"]);
+  assert!(list.contains("crasher  exited (exit code 3)"), "{list}");
+  assert!(list.contains("closed  exited (closed by you)"), "{list}");
+  assert!(kevin.fails(&["send", "closed", "x"]).contains("has ended"));
+  assert_eq!(
+    kevin.ok(&["close", "closed"]).trim(),
+    "Agent closed has already ended."
+  );
+  assert!(
+    kevin
+      .fails(&["close", "nobody"])
+      .contains("No agent named nobody. Known agents: crasher, leaver, closed.")
+  );
+
+  kevin.signal(Signal::TERM);
+  let status = kevin.wait_exit(SOON);
+  assert_eq!(status.code(), Some(128 + 15));
+  assert!(!kevin.socket.exists(), "the socket file is removed on exit");
+}
+
+/// D3: a process the agent moved into its own session is out of reach of a
+/// signal to the agent's process group. It is found by its tag.
+#[test]
+fn a_process_that_left_the_group_is_still_stopped() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("builder", "detach:300,work:60");
+  kevin.wait_screen("builder", "detached child pid", SOON);
+  wait_until("two tagged processes", SOON, || {
+    kevin.tagged(kevin.pid).len() == 2
+  });
+  let tagged = kevin.tagged(kevin.pid);
+  let agent_pid = kevin.agent("builder").pid.unwrap();
+  let child_pid = *tagged
+    .iter()
+    .find(|p| **p != agent_pid)
+    .expect("the detached child");
+
+  kevin.ok(&["close", "builder"]);
+  kevin.wait_state("builder", State::Exited, SOON);
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(5));
+  assert!(
+    !Procs::new().unwrap().exists(child_pid),
+    "the detached child is gone"
+  );
+}
+
+/// The detached child outlives an agent that ends by itself, too.
+#[test]
+fn leftovers_of_an_agent_that_ended_by_itself_are_stopped() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("builder", "detach:300,crash:4");
+  kevin.wait_state("builder", State::Exited, SOON);
+  assert_eq!(kevin.agent("builder").exit_code, Some(4));
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(5));
+}
+
+#[test]
+fn an_agent_that_ignores_sigterm_is_killed() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("stubborn", "deaf,work:60");
+  kevin.wait_screen("stubborn", "deaf:", SOON);
+  kevin.ok(&["close", "stubborn"]);
+  // SIGTERM is ignored. SIGKILL follows after close.term_timeout_secs.
+  std::thread::sleep(Duration::from_millis(400));
+  assert_eq!(
+    kevin.agent("stubborn").state,
+    State::Working,
+    "still there after SIGTERM"
+  );
+  kevin.wait_state("stubborn", State::Exited, SOON);
+  assert_eq!(
+    kevin.agent("stubborn").exit_code,
+    None,
+    "ended by a signal, not by exiting"
+  );
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(3));
+}
+
+/// D4: closing the terminal pane (SIGHUP) or a plain kill (SIGTERM) takes
+/// every agent down, including the awkward ones.
+#[test]
+fn manager_shutdown_leaves_nothing_behind() {
+  for signal in [Signal::TERM, Signal::HUP] {
+    let mut kevin = Kevin::start();
+    kevin.spawn_agent("plain", "work:60");
+    kevin.spawn_agent("builder", "detach:300,work:60");
+    kevin.spawn_agent("stubborn", "deaf,work:60");
+    kevin.spawn_agent("asking", "ask:Which one?");
+    kevin.wait_screen("builder", "detached child pid", SOON);
+    kevin.wait_screen("stubborn", "deaf:", SOON);
+    kevin.wait_state("asking", State::NeedsInput, SOON);
+    wait_until("five tagged processes", SOON, || {
+      kevin.tagged(kevin.pid).len() == 5
+    });
+
+    kevin.signal(signal);
+    let status = kevin.wait_exit(Duration::from_secs(12));
+    assert_eq!(status.code(), Some(128 + signal.as_raw()), "{signal:?}");
+    kevin.assert_nothing_left(kevin.pid, Duration::from_secs(1));
+    assert!(!kevin.socket.exists());
+  }
+}
+
+/// Spec 6.4: if the manager dies without a chance to clean up, the closing
+/// terminals hang the agents up.
+#[test]
+fn agents_end_when_the_manager_is_killed_outright() {
+  let mut kevin = Kevin::start();
+  kevin.spawn_agent("one", "work:60");
+  kevin.spawn_agent("two", "ask:Which one?");
+  kevin.wait_state("one", State::Working, SOON);
+  kevin.wait_state("two", State::NeedsInput, SOON);
+  assert_eq!(kevin.tagged(kevin.pid).len(), 2);
+  kevin.signal(Signal::KILL);
+  kevin.wait_exit(SOON);
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(5));
+}
+
+#[test]
+fn the_limit_on_running_agents() {
+  let kevin = Kevin::start_with(&[("max_agents", "2")]);
+  kevin.spawn_agent("a", "work:60");
+  kevin.spawn_agent("b", "crash:1");
+  kevin.wait_state("b", State::Exited, SOON);
+  // Ended agents do not count.
+  kevin.spawn_agent("c", "work:60");
+  let error = kevin.fails(&["spawn", "one too many"]);
+  assert_eq!(
+    error.trim(),
+    "kevin: Already running 2 agents (the limit). Ask the user before starting more."
+  );
+  assert_eq!(kevin.agents().len(), 3);
+  assert!(kevin.fails(&["spawn", "   "]).contains("task"));
+}
+
+#[test]
+fn names_are_made_unique_and_valid() {
+  let kevin = Kevin::start();
+  let today = kevin::paths::today();
+  // D11: a findings file of today with that name belongs to an earlier agent.
+  std::fs::create_dir_all(kevin.vault.join("findings")).unwrap();
+  std::fs::write(
+    kevin.vault.join(format!("findings/{today}-taken.md")),
+    "earlier\n",
+  )
+  .unwrap();
+
+  assert!(
+    kevin
+      .spawn_agent("uart", "work:60")
+      .contains("Started agent uart.")
+  );
+  assert!(
+    kevin
+      .spawn_agent("uart", "work:60")
+      .contains("Started agent uart-2.")
+  );
+  assert!(
+    kevin
+      .spawn_agent("UART Timeout!", "work:60")
+      .contains("Started agent uart-timeout.")
+  );
+  assert!(
+    kevin
+      .spawn_agent("taken", "work:60")
+      .contains("Started agent taken-2.")
+  );
+  let said = kevin.ok(&["spawn", "Trace the UART timeout in the telemetry task"]);
+  assert!(
+    said.contains("Started agent trace-the-uart-timeout."),
+    "{said}"
+  );
+  // The earlier file is not mistaken for this agent's result.
+  std::thread::sleep(Duration::from_millis(800));
+  assert_eq!(kevin.agent("taken-2").state, State::Working);
+
+  let env = kevin.screen_of("uart-2");
+  assert!(
+    env.contains("fake-agent · uart-2"),
+    "KEVIN_AGENT reaches the agent:\n{env}"
+  );
+}
+
+#[test]
+fn claims_are_shown_and_a_clash_is_warned_about() {
+  let kevin = Kevin::start();
+  let first = kevin.ok(&[
+    "spawn",
+    "--name",
+    "a",
+    "--claim",
+    "notes/uart.md",
+    "script: work:60",
+  ]);
+  assert!(!first.contains("Warning"), "{first}");
+  let second = kevin.ok(&[
+    "spawn",
+    "--name",
+    "b",
+    "--claim",
+    "./notes/uart.md",
+    "--claim",
+    "notes/other.md",
+    "script: work:60",
+  ]);
+  assert!(
+    second.contains("Started agent b."),
+    "nothing is blocked in v1"
+  );
+  assert!(
+    second.contains("Warning: notes/uart.md is already claimed by the running agent a."),
+    "{second}"
+  );
+  assert_eq!(kevin.agent("b").claims, ["notes/uart.md", "notes/other.md"]);
+}
+
+#[test]
+fn only_one_manager_per_socket() {
+  let world = World::new(&[]);
+  // A socket file nothing listens on is stale, and is replaced.
+  drop(std::os::unix::net::UnixListener::bind(&world.socket).unwrap());
+  assert!(world.socket.exists());
+  let kevin = Kevin::start_in(world);
+
+  let second = kevin.run(&["--headless"]);
+  assert_eq!(second.status.code(), Some(1));
+  let error = String::from_utf8_lossy(&second.stderr);
+  assert!(
+    error.contains("another kevin is already running"),
+    "{error}"
+  );
+  assert!(kevin.up(), "the first manager is untouched");
+}
+
+#[test]
+fn an_agent_command_that_does_not_exist() {
+  let kevin = Kevin::start_with(&[("agent_cmd", "\"no-such-agent-cli\"")]);
+  let error = kevin.fails(&["spawn", "--name", "ghost", "do something"]);
+  assert_eq!(
+    error.trim(),
+    "kevin: Could not start agent ghost: agent_cmd \"no-such-agent-cli\" was not found on PATH."
+  );
+  // C15: the row stays, marked failed.
+  let ghost = kevin.agent("ghost");
+  assert_eq!(ghost.state, State::Failed);
+  assert_eq!(ghost.pid, None);
+  let result = kevin.ok(&["result", "ghost"]);
+  assert!(
+    result.starts_with("Agent ghost could not be started"),
+    "{result}"
+  );
+}
+
+#[test]
+fn nothing_is_running_without_a_manager() {
+  let world = World::new(&[]);
+  for args in [
+    &["list"][..],
+    &["spawn", "x"],
+    &["result", "x"],
+    &["close", "x"],
+    &["send", "x", "y"],
+    &["dump", "x"],
+  ] {
+    let error = world.fails(args);
+    assert_eq!(
+      error.trim(),
+      "kevin: kevin is not running. Start it by running \"kevin\" in a terminal pane.",
+      "{args:?}"
+    );
+  }
+}
+
+/// Plan 3.5 and C9: agents cannot start, close or type into agents.
+#[test]
+fn requests_from_inside_an_agent_are_refused() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("inner", "detach:300,work:60");
+  kevin.wait_screen("inner", "detached child pid", SOON);
+  wait_until("two tagged processes", SOON, || {
+    kevin.tagged(kevin.pid).len() == 2
+  });
+  let agent_pid = kevin.agent("inner").pid.unwrap();
+  let detached = *kevin
+    .tagged(kevin.pid)
+    .iter()
+    .find(|p| **p != agent_pid)
+    .unwrap();
+
+  // The agent itself, and a process that left its process tree but kept its tag.
+  for pid in [agent_pid, detached] {
+    for op in [
+      Op::Spawn {
+        name: None,
+        task: "more agents".into(),
+        claims: vec![],
+      },
+      Op::Send {
+        name: "inner".into(),
+        text: "x".into(),
+      },
+      Op::Close {
+        name: "inner".into(),
+      },
+    ] {
+      let reply = client::send(
+        &kevin.socket,
+        &Request {
+          op,
+          pid: Some(pid),
+          via: None,
+        },
+      )
+      .unwrap();
+      let error = reply["error"].as_str().unwrap_or_default();
+      assert!(
+        error.contains("comes from inside the agent inner"),
+        "{reply}"
+      );
+    }
+    // Looking is allowed.
+    let reply = client::send(
+      &kevin.socket,
+      &Request {
+        op: Op::List,
+        pid: Some(pid),
+        via: None,
+      },
+    )
+    .unwrap();
+    assert_eq!(reply["ok"], true);
+  }
+  assert_eq!(kevin.agents().len(), 1);
+
+  // The command line refuses by itself when it runs inside an agent.
+  let out = kevin
+    .command(&["spawn", "x"])
+    .env("KEVIN_AGENT", "inner")
+    .output()
+    .unwrap();
+  assert!(!out.status.success());
+  assert!(String::from_utf8_lossy(&out.stderr).contains("inside the agent inner"));
+}
+
+#[test]
+fn dump_and_list_json() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("one", "work:60");
+  kevin.wait_screen("one", "working on it, line 1", SOON);
+  let dump = kevin.ok(&["dump", "one"]);
+  assert!(dump.contains("fake-agent · one · 120x40"), "{dump}");
+  let json: serde_json::Value = serde_json::from_str(&kevin.ok(&["list", "--json"])).unwrap();
+  assert_eq!(json[0]["name"], "one");
+  assert_eq!(json[0]["state"], "working");
+  assert_eq!(
+    json[0]["findings_path"],
+    format!("findings/{}-one.md", kevin::paths::today())
+  );
+}

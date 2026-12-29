@@ -78,6 +78,26 @@ pub struct Screen {
   pub newlines: u64,
   /// Bytes seen since the start.
   pub bytes: u64,
+  /// The full-screen view as it was when the program last left the
+  /// alternate screen. A full-screen program leaves it on exit, which
+  /// restores a terminal that is usually empty.
+  left_behind: Option<vt100::Screen>,
+}
+
+/// The sequences that leave the alternate screen.
+const LEAVE_ALTERNATE: [&[u8]; 3] = [b"\x1b[?1049l", b"\x1b[?1047l", b"\x1b[?47l"];
+
+/// Where the first leave-alternate-screen sequence starts, and its length.
+fn find_leave(bytes: &[u8]) -> Option<(usize, usize)> {
+  (0..bytes.len())
+    .filter(|i| bytes[*i] == 0x1b)
+    .find_map(|i| {
+      let len = LEAVE_ALTERNATE
+        .iter()
+        .find(|seq| bytes[i..].starts_with(seq))?
+        .len();
+      Some((i, len))
+    })
 }
 
 impl Screen {
@@ -87,6 +107,7 @@ impl Screen {
       last_text: String::new(),
       newlines: 0,
       bytes: 0,
+      left_behind: None,
     }
   }
 
@@ -95,7 +116,16 @@ impl Screen {
   pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
     self.bytes += bytes.len() as u64;
     self.newlines += bytes.iter().filter(|&&b| b == b'\n').count() as u64;
-    self.parser.process(bytes);
+    let mut rest = bytes;
+    while let Some((at, len)) = find_leave(rest) {
+      self.parser.process(&rest[..at]);
+      if self.parser.screen().alternate_screen() {
+        self.left_behind = Some(self.parser.screen().clone());
+      }
+      self.parser.process(&rest[at..at + len]);
+      rest = &rest[at + len..];
+    }
+    self.parser.process(rest);
     let reports = self.parser.callbacks_mut();
     for seq in reports.unhandled.drain(..) {
       log::debug!("unhandled terminal sequence: {seq}");
@@ -127,6 +157,38 @@ impl Screen {
       .rows(0, cols)
       .map(|row| row.trim_end().to_string())
       .collect()
+  }
+
+  /// What to show once the program has ended: its last full-screen view,
+  /// followed by anything it printed after leaving it. For a program that
+  /// never used the alternate screen this is the same as [`Screen::lines`].
+  pub fn final_lines(&self) -> Vec<String> {
+    let now = self.parser.screen();
+    let Some(old) = self
+      .left_behind
+      .as_ref()
+      .filter(|_| !now.alternate_screen())
+    else {
+      return self.lines();
+    };
+    let cols = old.size().1.get();
+    let mut lines: Vec<String> = old
+      .rows(0, cols)
+      .map(|row| row.trim_end().to_string())
+      .collect();
+    while lines.last().is_some_and(|l| l.is_empty()) {
+      lines.pop();
+    }
+    let after: Vec<String> = self
+      .lines()
+      .into_iter()
+      .filter(|l| !l.trim().is_empty())
+      .collect();
+    if !after.is_empty() {
+      lines.push(String::new());
+      lines.extend(after);
+    }
+    lines
   }
 
   /// The whole visible text.
@@ -166,6 +228,40 @@ impl Screen {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn the_last_full_screen_view_is_kept() {
+    let mut screen = Screen::new(6, 40, 0);
+    screen.feed(b"shell prompt\r\n");
+    assert_eq!(
+      screen.final_lines(),
+      screen.lines(),
+      "nothing left behind yet"
+    );
+    // Enter the alternate screen, draw, then leave and say goodbye in one write.
+    screen.feed(b"\x1b[?1049h\x1b[H\x1b[2Jthe question\r\nsecond line");
+    assert_eq!(
+      screen.final_lines(),
+      screen.lines(),
+      "still on the alternate screen"
+    );
+    screen.feed(b"\r\nlast words\x1b[?1049lgoodbye\r\n");
+    assert!(
+      !screen.text().contains("the question"),
+      "the terminal itself is restored"
+    );
+    let kept = screen.final_lines();
+    assert_eq!(kept[..3], ["the question", "second line", "last words"]);
+    assert_eq!(kept[3], "");
+    assert!(kept[4..].iter().any(|l| l.contains("goodbye")), "{kept:?}");
+    assert!(
+      kept[4..].iter().any(|l| l.contains("shell prompt")),
+      "{kept:?}"
+    );
+    // Back on the alternate screen, the live view counts again.
+    screen.feed(b"\x1b[?1049hnew view");
+    assert_eq!(screen.final_lines(), screen.lines());
+  }
 
   #[test]
   fn text_and_tail() {

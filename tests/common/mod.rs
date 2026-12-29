@@ -5,6 +5,11 @@
 //! attempt kills the process, so the test fails.
 #![allow(dead_code)]
 
+mod world;
+// Not every test file uses both.
+#[allow(unused_imports)]
+pub use world::{Kevin, World};
+
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};

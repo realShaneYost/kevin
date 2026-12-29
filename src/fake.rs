@@ -623,6 +623,12 @@ impl App {
   }
 
   fn run_steps(&mut self, steps: &[Step], task: &str, findings: Option<PathBuf>) -> Flow<()> {
+    // Like a real full-screen program, wait a moment for the terminal's
+    // answer to the cursor question before going on.
+    let patience = Instant::now() + Duration::from_millis(300);
+    while !self.cpr && Instant::now() < patience {
+      self.pump(Some(Instant::now() + Duration::from_millis(10)), false)?;
+    }
     let total = steps.len();
     let labels: Vec<String> = steps.iter().map(Step::label).collect();
     for (index, step) in steps.iter().enumerate() {
