@@ -130,16 +130,17 @@ pub fn parse_script(text: &str) -> Result<Vec<Step>, String> {
   Ok(steps)
 }
 
-/// Finds a `script: ...` line in a task.
+/// The script a task carries: the rest of the first line that contains
+/// `script:`. So a task can end in `... script: work:3,finish`.
 pub fn script_from_task(task: &str) -> Option<&str> {
   task
     .lines()
-    .find_map(|line| line.trim().strip_prefix("script:"))
-    .map(str::trim)
+    .find_map(|line| line.split_once("script:"))
+    .map(|(_, script)| script.trim())
 }
 
 /// The caller's own task: the text after the preamble's `Task:` line if there
-/// is one. Returns its first line that is not empty.
+/// is one. Returns its first line that says something, without any script.
 pub fn task_headline(task: &str) -> &str {
   let body = match task.rfind("\nTask:\n") {
     Some(at) => &task[at + "\nTask:\n".len()..],
@@ -147,9 +148,17 @@ pub fn task_headline(task: &str) -> &str {
   };
   body
     .lines()
-    .map(str::trim)
+    .map(without_script)
     .find(|l| !l.is_empty())
     .unwrap_or("")
+}
+
+/// A line of a task without the script it may carry.
+fn without_script(line: &str) -> &str {
+  line
+    .split_once("script:")
+    .map_or(line, |(before, _)| before)
+    .trim()
 }
 
 impl Step {
@@ -965,6 +974,19 @@ mod tests {
     assert_eq!(task_headline(task), "Trace the UART timeout.");
     assert_eq!(script_from_task("no script here"), None);
     assert_eq!(task_headline("just this\nand that"), "just this");
+    assert_eq!(
+      script_from_task("Check the notes. script: work:3,finish"),
+      Some("work:3,finish")
+    );
+    assert_eq!(
+      task_headline("Check the notes. script: work:3,finish"),
+      "Check the notes."
+    );
+    assert_eq!(
+      task_headline("script: work:1\nThe real task"),
+      "The real task"
+    );
+    assert_eq!(task_headline("script: work:1"), "");
   }
 
   #[test]

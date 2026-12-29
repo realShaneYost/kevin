@@ -206,9 +206,14 @@ impl Agent {
     agent.pty = Some(pty);
     agent.type_task = command.type_task;
     if let Some(path) = start.record {
-      agent.record = File::create(&path)
-        .inspect_err(|e| log::warn!("cannot record to {}: {e}", path.display()))
-        .ok();
+      match File::create(&path) {
+        Ok(file) => {
+          // Raw output can hold anything the agent printed.
+          let _ = crate::paths::make_private(&path);
+          agent.record = Some(file);
+        }
+        Err(e) => log::warn!("cannot record to {}: {e}", path.display()),
+      }
     }
 
     let (bytes_tx, bytes_rx) = mpsc::sync_channel(CHUNKS_QUEUED);

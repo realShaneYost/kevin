@@ -82,10 +82,14 @@ pub struct Screen {
   /// alternate screen. A full-screen program leaves it on exit, which
   /// restores a terminal that is usually empty.
   left_behind: Option<vt100::Screen>,
+  /// The start of a leave sequence that was cut off by the end of a read.
+  carry: Vec<u8>,
 }
 
 /// The sequences that leave the alternate screen.
 const LEAVE_ALTERNATE: [&[u8]; 3] = [b"\x1b[?1049l", b"\x1b[?1047l", b"\x1b[?47l"];
+
+const LONGEST_LEAVE: usize = 8;
 
 /// Where the first leave-alternate-screen sequence starts, and its length.
 fn find_leave(bytes: &[u8]) -> Option<(usize, usize)> {
@@ -108,6 +112,7 @@ impl Screen {
       newlines: 0,
       bytes: 0,
       left_behind: None,
+      carry: Vec::new(),
     }
   }
 
@@ -116,7 +121,15 @@ impl Screen {
   pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
     self.bytes += bytes.len() as u64;
     self.newlines += bytes.iter().filter(|&&b| b == b'\n').count() as u64;
-    let mut rest = bytes;
+    // A leave sequence can be split over two reads. Its first part is held
+    // back until the rest arrives.
+    let joined;
+    let mut rest: &[u8] = if self.carry.is_empty() {
+      bytes
+    } else {
+      joined = [std::mem::take(&mut self.carry).as_slice(), bytes].concat();
+      &joined
+    };
     while let Some((at, len)) = find_leave(rest) {
       self.parser.process(&rest[..at]);
       if self.parser.screen().alternate_screen() {
@@ -124,6 +137,18 @@ impl Screen {
       }
       self.parser.process(&rest[at..at + len]);
       rest = &rest[at + len..];
+    }
+    let tail = rest.len().saturating_sub(LONGEST_LEAVE - 1);
+    if let Some(at) = rest[tail..]
+      .iter()
+      .rposition(|b| *b == 0x1b)
+      .map(|i| i + tail)
+      && LEAVE_ALTERNATE
+        .iter()
+        .any(|seq| seq.len() > rest.len() - at && seq.starts_with(&rest[at..]))
+    {
+      self.carry = rest[at..].to_vec();
+      rest = &rest[..at];
     }
     self.parser.process(rest);
     let reports = self.parser.callbacks_mut();
@@ -228,6 +253,65 @@ impl Screen {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// The spec's parser test: recorded fake-agent output (made with
+  /// `debug.record_pty`), fed into the parser in reads of different sizes.
+  #[test]
+  fn recorded_output_gives_the_same_screen_however_it_is_cut() {
+    let recorded: &[u8] = include_bytes!("../../tests/fixtures/fake-agent-ask.raw");
+    let expected = [
+      " fake-agent · uart-timeout · 80x24 · step idle · cursor reply yes",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "task: Trace the UART timeout.",
+      "working on it, line 1",
+      "working on it, line 2",
+      "Which one is intended?",
+      "? waiting for input",
+      "> 50 ms",
+      "thanks, continuing",
+      "working on it, line 1",
+      "wrote findings to findings/uart-timeout.md",
+      "summary: all steps done",
+      "script finished. idle at the prompt",
+      "────────────────────────────────────────────────────────────────────────────────",
+      ">",
+      " fake-agent · type /exit to quit",
+    ];
+    assert_eq!(
+      LONGEST_LEAVE,
+      LEAVE_ALTERNATE.iter().map(|s| s.len()).max().unwrap()
+    );
+    for size in [recorded.len(), 4096, 64, 7, 3, 1] {
+      let mut screen = Screen::new(24, 80, 100);
+      let mut replies = Vec::new();
+      for chunk in recorded.chunks(size) {
+        replies.extend(screen.feed(chunk));
+      }
+      // The agent asked where the cursor is, once, and got one answer.
+      assert_eq!(
+        String::from_utf8_lossy(&replies).matches('R').count(),
+        1,
+        "reads of {size}"
+      );
+      // It ended by leaving the alternate screen. The view it had is kept.
+      assert!(!screen.vt().alternate_screen(), "reads of {size}");
+      assert!(
+        screen.text().trim().is_empty(),
+        "reads of {size}: {:?}",
+        screen.text()
+      );
+      assert_eq!(screen.final_lines(), expected, "reads of {size}");
+      assert_eq!(screen.bytes, recorded.len() as u64);
+    }
+  }
 
   #[test]
   fn the_last_full_screen_view_is_kept() {

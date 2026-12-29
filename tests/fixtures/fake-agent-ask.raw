@@ -1,0 +1,12 @@
+[?1049h[?2004h[r[2J[1;1H[7m fake-agent · uart-timeout · 80x24 · step starting · cursor reply ?             [0m[2;21r[22;1H[2m────────────────────────────────────────────────────────────────────────────────[0m[24;1H[2m fake-agent · type /exit to quit[0m[23;1H[36m>[0m [K[6n[21;1H
+task: Trace the UART timeout.[0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step starting · cursor reply yes           [0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step 1/4 work:1 · cursor reply yes         [0m[23;1H[36m>[0m [K[21;1H
+working on it, line 1[0m[23;1H[36m>[0m [K[21;1H
+working on it, line 2[0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step 2/4 ask · cursor reply yes            [0m[23;1H[36m>[0m [K[21;1H
+Which one is intended?[0m[23;1H[36m>[0m [K[21;1H
+? waiting for input[0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step 2/4 ask · cursor reply yes            [0m[23;1H[36m>[0m [K[21;1H
+> 50 ms[0m[23;1H[36m>[0m [K[21;1H
+thanks, continuing[0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step 3/4 work:0.5 · cursor reply yes       [0m[23;1H[36m>[0m [K[21;1H
+working on it, line 1[0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step 4/4 finish · cursor reply yes         [0m[23;1H[36m>[0m [K[21;1H
+wrote findings to findings/uart-timeout.md[0m[23;1H[36m>[0m [K[21;1H
+summary: all steps done[0m[23;1H[36m>[0m [K[1;1H[7m fake-agent · uart-timeout · 80x24 · step idle · cursor reply yes               [0m[23;1H[36m>[0m [K[21;1H
+script finished. idle at the prompt[0m[23;1H[36m>[0m [K[r[?2004l[?25h[?1049l

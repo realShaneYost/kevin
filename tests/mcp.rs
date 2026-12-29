@@ -164,7 +164,7 @@ fn the_whole_conversation() {
   // A second agent on the same note is started, with a warning.
   let (text, is_error) = client.tool(
     "spawn_agent",
-    json!({"task": "script: work:60\nAlso the UART note", "claims": ["notes/uart.md"]}),
+    json!({"task": "Also the UART note\nscript: work:60", "claims": ["notes/uart.md"]}),
   );
   assert!(!is_error, "{text}");
   assert!(

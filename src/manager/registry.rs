@@ -28,7 +28,7 @@ pub fn from_task(task: &str) -> String {
   let line = task
     .lines()
     .map(str::trim)
-    .find(|l| !l.is_empty() && !l.starts_with("script:"))
+    .find(|l| !l.is_empty())
     .unwrap_or("");
   let words: Vec<&str> = line.split_whitespace().take(4).collect();
   let mut name = sanitise(&words.join(" "));
@@ -141,7 +141,7 @@ mod tests {
       from_task("Trace the UART timeout in the telemetry task"),
       "trace-the-uart-timeout"
     );
-    assert_eq!(from_task("\n\nscript: work:1\nClean up!"), "clean-up");
+    assert_eq!(from_task("\n\n  Clean up!\nand more"), "clean-up");
     assert_eq!(from_task("???"), "agent");
     assert_eq!(from_task(""), "agent");
     assert!(

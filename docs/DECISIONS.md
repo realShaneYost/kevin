@@ -44,3 +44,14 @@ Choices made while building, where the spec was silent. One line each. The large
 - `kevin doctor` runs two live checks with kevin's own program: it starts `kevin --version` on a pseudo-terminal and reads the output, and it starts a tagged test process (`kevin __nap`, which only sleeps) and looks for it in the process table. Both end within a second. These are the two mechanisms that differ most between machines, and the second is what stopping leftover processes depends on.
 - `kevin doctor` changes nothing: it does not create the findings directory or kevin's own directory. A manager that is not running is a note, not a failure. The exit code is 1 when a check failed.
 - `ping` reports whether a shim has said hello and how many calls came through it. The tests use this, and `doctor` could later.
+
+## M3
+
+- The M3 acceptance test reads the state changes from the log, because `done` lasts only a few milliseconds when auto close is on. It also checks the states it can see while they last.
+- A task for the fake agent can carry its script at the end of a line (`Check the notes. script: work:3,finish`), so one can be typed in a shell or in the dashboard's new-agent prompt. The manager itself knows nothing about scripts.
+- A leave-alternate-screen sequence that is split over two reads is still recognised. The parser test feeds a recording one byte at a time to prove it.
+- Recordings made with `debug.record_pty` are readable only by you (mode 0600), like the task files and the log.
+- `task_delivery = "type"` waits `task.type_after_quiet_secs` (default 1 s) after the agent's first output has gone still, then pastes. It does not wait for `quiet_after_secs`, which would be 20 s by default.
+- The Telemetry box shows last output and waiting time as numbers now. The rate bars and the CPU and memory line arrive with M5, and the box says so.
+- `enter`, the digits and `t` are in the key hints but only show a note until phase 3. A digit already selects the agent with that number.
+- The Linux network trace test (`nothing_touches_the_network_while_kevin_runs`) has not been run yet: this machine is a Mac. Its trace reader is tested here on sample strace output, and the test body compiles here. Its first real run is the first `cargo test` in WSL or in CI.

@@ -415,3 +415,283 @@ fn dump_and_list_json() {
     format!("findings/{}-one.md", kevin::paths::today())
   );
 }
+
+/// M3 "done when": a `work,ask,work,finish` agent, answered with `kevin
+/// send`, shows working, needs input, working, done, then closes itself,
+/// with no leftover processes.
+#[test]
+fn working_needs_input_working_done_closed() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("uart", "work:1,ask:Which one is intended?,work:1,finish");
+  kevin.wait_state("uart", State::Working, SOON);
+  let pid = kevin.agent("uart").pid.expect("pid");
+
+  kevin.wait_state("uart", State::NeedsInput, SOON);
+  let asking = kevin.ok(&["result", "uart"]);
+  assert!(
+    asking.starts_with("Agent uart has not finished. State: needs input."),
+    "{asking}"
+  );
+  assert!(asking.contains("Which one is intended?"), "{asking}");
+  // It waits for as long as nobody answers.
+  std::thread::sleep(Duration::from_millis(700));
+  assert_eq!(kevin.agent("uart").state, State::NeedsInput);
+  assert!(
+    !kevin
+      .vault
+      .join(format!("findings/{}-uart.md", kevin::paths::today()))
+      .exists()
+  );
+
+  kevin.ok(&["send", "uart", "the 50 ms one\\r"]);
+  kevin.wait_state("uart", State::Working, SOON);
+  kevin.wait_state("uart", State::Closed, SOON);
+
+  assert_eq!(
+    kevin.transitions("uart"),
+    [
+      "starting -> working",
+      "working -> needs_input",
+      "needs_input -> working",
+      "working -> done",
+      "done -> closed"
+    ]
+  );
+  let uart = kevin.agent("uart");
+  assert_eq!(
+    uart.exit_code,
+    Some(0),
+    "it left through the exit input, not a signal"
+  );
+  assert_eq!(uart.note, None);
+  assert!(!Procs::new().unwrap().exists(pid));
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(2));
+
+  let result = kevin.ok(&["result", "uart"]);
+  assert!(
+    result.starts_with("Fake agent uart finished its script."),
+    "{result}"
+  );
+  assert!(result.contains("- Task: Test task for uart"), "{result}");
+  assert!(kevin.ok(&["list"]).starts_with("uart  done  ran "));
+  // The ended agent still shows its last full-screen view.
+  let screen = kevin.screen_of("uart");
+  assert!(
+    screen.contains("> the 50 ms one") && screen.contains("wrote findings to"),
+    "{screen}"
+  );
+}
+
+#[test]
+fn with_auto_close_off_a_done_agent_stays_until_it_is_closed() {
+  let kevin = Kevin::start_with(&[("close.auto_close", "false")]);
+  kevin.spawn_agent("fin", "work:0.2,finish");
+  kevin.wait_state("fin", State::Done, SOON);
+  let pid = kevin.agent("fin").pid.unwrap();
+  std::thread::sleep(Duration::from_millis(600));
+  assert_eq!(kevin.agent("fin").state, State::Done);
+  assert!(Procs::new().unwrap().exists(pid), "still at its prompt");
+  assert!(
+    kevin
+      .ok(&["result", "fin"])
+      .starts_with("Fake agent fin finished its script.")
+  );
+
+  kevin.ok(&["close", "fin"]);
+  kevin.wait_state("fin", State::Closed, SOON);
+  assert_eq!(
+    kevin.agent("fin").exit_code,
+    Some(0),
+    "a done agent is asked to leave, not signalled"
+  );
+  assert_eq!(
+    kevin.transitions("fin"),
+    ["starting -> working", "working -> done", "done -> closed"]
+  );
+}
+
+#[test]
+fn a_done_agent_that_does_not_leave_is_terminated() {
+  // An exit input the fake agent does not understand.
+  let kevin = Kevin::start_with(&[("close.exit_input", "\"please leave\\r\"")]);
+  kevin.spawn_agent("stays", "work:0.2,finish");
+  kevin.wait_state("stays", State::Done, SOON);
+  kevin.wait_state("stays", State::Closed, SOON);
+  // 128 + SIGTERM: it was signalled after close.exit_timeout_secs.
+  assert_eq!(kevin.agent("stays").exit_code, Some(143));
+  assert!(
+    kevin
+      .log()
+      .contains("agent stays: SIGTERM to its process group")
+  );
+  assert!(
+    kevin.screen_of("stays").contains("you: please leave"),
+    "{}",
+    kevin.screen_of("stays")
+  );
+  kevin.assert_nothing_left(kevin.pid, Duration::from_secs(2));
+}
+
+/// C4: an agent that writes its findings and leaves at once is done, not exited.
+#[test]
+fn leaving_right_after_the_findings_counts_as_done() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("quick", "work:0.2,finish,crash:0");
+  kevin.wait_state("quick", State::Closed, SOON);
+  assert_eq!(
+    kevin.transitions("quick"),
+    ["starting -> working", "working -> closed"]
+  );
+  assert!(
+    kevin
+      .ok(&["result", "quick"])
+      .starts_with("Fake agent quick finished its script.")
+  );
+}
+
+#[test]
+fn quiet_is_silence_and_a_spinner_is_work() {
+  let kevin = Kevin::start();
+  // quiet_after_secs is 1.5 here.
+  kevin.spawn_agent("moody", "work:0.3,silent:2.5,work:0.3,spinner:2.5,crash:0");
+  kevin.wait_state("moody", State::Quiet, SOON);
+  kevin.wait_state("moody", State::Working, SOON);
+  kevin.wait_state("moody", State::Exited, SOON);
+  assert_eq!(
+    kevin.transitions("moody"),
+    [
+      "starting -> working",
+      "working -> quiet",
+      "quiet -> working",
+      "working -> exited"
+    ],
+    "a spinner changes the screen, so it never goes quiet"
+  );
+}
+
+#[test]
+fn the_task_file_holds_the_preamble_and_the_task() {
+  let kevin = Kevin::start();
+  let today = kevin::paths::today();
+  kevin.ok(&[
+    "spawn",
+    "--name",
+    "reader",
+    "Read notes/a.md and sum it up.\nscript: work:60",
+  ]);
+  let path = kevin.home.join(format!("tasks/{today}-reader.md"));
+  let text = std::fs::read_to_string(&path).expect("task file");
+  assert!(
+    text.starts_with("You are a background agent started by kevin."),
+    "{text}"
+  );
+  assert!(
+    text.contains(&format!("last step: findings/{today}-reader.md\n")),
+    "{text}"
+  );
+  assert!(
+    text.ends_with("Task:\nRead notes/a.md and sum it up.\nscript: work:60\n"),
+    "{text}"
+  );
+  use std::os::unix::fs::PermissionsExt;
+  assert_eq!(
+    std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+    0o600
+  );
+  assert_eq!(
+    std::fs::metadata(&kevin.socket)
+      .unwrap()
+      .permissions()
+      .mode()
+      & 0o777,
+    0o600
+  );
+  // The fake agent got it through --prompt-file and shows the caller's first line.
+  kevin.wait_screen("reader", "task: Read notes/a.md and sum it up.", SOON);
+}
+
+#[test]
+fn a_preamble_from_the_config() {
+  let kevin = Kevin::start_with(&[(
+    "task.preamble",
+    "\"House rules. Findings go to {findings_path}.\\n\\nTask:\\n{task}\"",
+  )]);
+  kevin.ok(&["spawn", "--name", "ruled", "Do the thing. script: work:60"]);
+  let text = std::fs::read_to_string(
+    kevin
+      .home
+      .join(format!("tasks/{}-ruled.md", kevin::paths::today())),
+  )
+  .unwrap();
+  assert_eq!(
+    text,
+    format!(
+      "House rules. Findings go to findings/{}-ruled.md.\n\nTask:\nDo the thing. script: work:60",
+      kevin::paths::today()
+    )
+  );
+}
+
+#[test]
+fn the_task_can_be_passed_as_an_argument() {
+  let kevin = Kevin::start_with(&[("task_delivery", "\"arg\"")]);
+  kevin.ok(&[
+    "spawn",
+    "--name",
+    "argued",
+    "Check the build flags.\nscript: work:0.2,finish",
+  ]);
+  kevin.wait_state("argued", State::Closed, SOON);
+  assert!(
+    kevin
+      .ok(&["result", "argued"])
+      .contains("- Task: Check the build flags.")
+  );
+}
+
+/// The fallback that needs no flags: wait for the agent to go still, then
+/// paste the task into its terminal and press Enter.
+#[test]
+fn the_task_can_be_typed_in() {
+  let kevin = Kevin::start_with(&[
+    ("task_delivery", "\"type\""),
+    ("task.type_after_quiet_secs", "0.3"),
+  ]);
+  kevin.ok(&[
+    "spawn",
+    "--name",
+    "typed",
+    "Check the build flags.\nscript: work:0.2,finish",
+  ]);
+  kevin.wait_state("typed", State::Closed, SOON);
+  let screen = kevin.screen_of("typed");
+  assert!(
+    screen.contains("no task given. type or paste one and press enter"),
+    "{screen}"
+  );
+  let result = kevin.ok(&["result", "typed"]);
+  assert!(
+    result.contains("- Task: Check the build flags."),
+    "the whole pasted text arrived as one task:\n{result}"
+  );
+  assert!(kevin.log().contains("agent typed: typing the task"));
+}
+
+#[test]
+fn agent_args_reach_the_agent() {
+  // The fake agent refuses options it does not know.
+  let kevin = Kevin::start_with(&[("agent_args", "[\"--no-such-option\"]")]);
+  kevin.spawn_agent("picky", "work:60");
+  kevin.wait_state("picky", State::Exited, SOON);
+  assert_eq!(kevin.agent("picky").exit_code, Some(2));
+
+  let findings = kevin.dir.join("elsewhere.md");
+  let value = format!("[\"--findings\", {:?}]", findings.to_string_lossy());
+  let kevin = Kevin::start_with(&[("agent_args", &value), ("close.auto_close", "false")]);
+  kevin.spawn_agent("pointed", "work:0.2,finish,work:60");
+  wait_until("the findings file where agent_args put it", SOON, || {
+    findings.exists()
+  });
+  // Kevin watches the path it told the agent, so this one is still working.
+  assert_eq!(kevin.agent("pointed").state, State::Working);
+}

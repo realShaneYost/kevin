@@ -290,6 +290,20 @@ impl Kevin {
   pub fn log(&self) -> String {
     std::fs::read_to_string(self.world.home.join("kevin.log")).unwrap_or_default()
   }
+
+  /// The state changes of one agent, as the manager logged them.
+  pub fn transitions(&self, name: &str) -> Vec<String> {
+    let mark = format!("agent {name}: ");
+    let log = self.log();
+    let changes = log
+      .lines()
+      .filter_map(|line| line.split_once(&mark))
+      .map(|(_, rest)| rest);
+    changes
+      .filter(|rest| rest.contains(" -> "))
+      .map(str::to_string)
+      .collect()
+  }
 }
 
 impl Drop for Kevin {
