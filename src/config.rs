@@ -92,6 +92,19 @@ pub struct Ui {
   pub detach_key: String,
   pub scrollback_lines: usize,
   pub theme: String,
+  pub truecolor: Truecolor,
+}
+
+/// Whether the colours are sent as 24-bit values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Truecolor {
+  /// Decide from what the terminal says about itself.
+  #[default]
+  Auto,
+  Always,
+  /// The nearest of the 256 standard colours.
+  Never,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -168,6 +181,7 @@ impl Default for Ui {
       detach_key: "ctrl-]".to_string(),
       scrollback_lines: 5000,
       theme: "nord".to_string(),
+      truecolor: Truecolor::Auto,
     }
   }
 }

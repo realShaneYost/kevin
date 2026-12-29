@@ -475,7 +475,7 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
           "output, lines/min",
           format!("{}", d.stats.rate_now.round() as u64),
           format!(
-            "peak {} · avg {}",
+            "peak {} · avg {} lines/min",
             highest(rate).round() as u64,
             mean(rate).round() as u64
           ),

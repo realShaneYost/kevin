@@ -8,7 +8,7 @@
 │                                        ││ cwd ~/notes                claims projects/telemetry/… │
 │ ◌ 3 doc-survey          quiet     1:05 │╰────────────────────────────────────────────────────────╯
 │     Survey the Qt model/view notes fo… │╭ Telemetry ─────────────────────────────────────────────╮
-│                                        ││ last output       waiting on you    lines/min    0 now │
+│                                        ││ last output       waiting on you           0 lines/min │
 │ ✓ 4 build-flags          done     7:31 ││ 3:10 ago          3:10              ▃▆▆▇▇█▅█▆▆▆▇▂      │
 │     Compare build flags across targets ││                   ▲ needs an answer █████████████▁▁▁▁▁ │
 │                                        ││ cpu 3% · mem 212 MB · tokens not available yet         │

@@ -127,7 +127,7 @@ impl Tui {
     });
     Ok(Tui {
       terminal,
-      theme: Theme::from_env(),
+      theme: Theme::for_terminal(config.ui.truecolor),
       mode: Mode::Dashboard,
       detach,
       detach_key: config.ui.detach_key.trim().to_ascii_lowercase(),

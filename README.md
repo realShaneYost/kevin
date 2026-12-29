@@ -155,6 +155,8 @@ Patterns in `status.waiting_patterns` are regular expressions in the usual Rust 
 | `✗` | exited | its process ended without finished findings |
 | `✗` | failed | it could not be started |
 
+The bars in the Telemetry box are the selected agent's output rate: the lines it printed per minute, over the last ten minutes. CPU and memory are for the agent's process and everything it starts on this machine.
+
 ## Files kevin writes
 
 | Path | What |
@@ -227,6 +229,7 @@ The pictures of the three views in `tests/golden/` are plain text. After a delib
 | `kevin is not running` | Start `kevin` in a pane. Clients find it through `~/.kevin/kevin.sock` |
 | `agent_cmd "…" was not found on PATH` | The message names the config the manager runs on. Usually the manager was started without `--config`, or from another directory than the one with `kevin.toml` |
 | `kevin: pane too small` | Make the pane at least 100 by 28 |
+| The background is a plain or brownish grey, not Nord's blue-grey | Kevin is sending the 256 standard colours, which have no blue-grey. The `colours` line of `kevin doctor` says why. Set `truecolor = "always"` under `[ui]`. Inside tmux, tmux must also be told that the terminal around it takes 24-bit colour: `set -as terminal-features ",xterm-256color:RGB"` in `~/.tmux.conf` |
 | An agent that asks a question shows `quiet` | The waiting patterns are not filled in yet: [docs/TUNING.md](docs/TUNING.md) |
 | An agent's screen looks wrong when attached | Turn on `debug.record_pty`, repeat it, and keep the file from `~/.kevin/pty/`. `kevin dump <name>` shows what kevin thinks is on the screen |
 | Anything else | `~/.kevin/kevin.log`, and `kevin doctor` |

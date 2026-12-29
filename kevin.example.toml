@@ -36,6 +36,7 @@ term_timeout_secs = 5              # after SIGTERM, before SIGKILL
 detach_key = "ctrl-]"
 scrollback_lines = 5000
 theme = "nord"
+truecolor = "auto"                 # "auto", "always" or "never". "always" if the background shows as plain grey
 
 [mcp]
 result_max_bytes = 32768

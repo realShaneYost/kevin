@@ -858,7 +858,7 @@ fn telemetry_colours_and_facts() {
   assert!(text.contains("not available yet"), "{text}");
   for want in [
     "uart-timeout, since start (11:48)",
-    "peak 41 · avg 22",
+    "peak 41 · avg 22 lines/min",
     "peak 64% · avg 28%",
     "peak 214 MB · start 96 MB",
     "1,284 lines",
@@ -875,8 +875,11 @@ fn telemetry_colours_and_facts() {
   // The dashboard's box: the rate bars, and the line of plain numbers.
   let buf = draw(&sample(), 160, 45);
   let text = text_of(&buf);
-  assert!(text.contains("output, lines/min, last 10 min"), "{text}");
-  assert!(text.contains("0 now · peak 41"), "{text}");
+  assert!(text.contains("output rate, last 10 min"), "{text}");
+  assert!(text.contains("0 lines/min now · peak 41"), "{text}");
+  // A narrow pane drops the label before it drops the unit.
+  let narrow = text_of(&draw(&sample(), 100, 28));
+  assert!(narrow.contains("0 lines/min"), "{narrow}");
   assert!(
     text.contains("cpu 3% · mem 212 MB · tokens not available yet"),
     "{text}"

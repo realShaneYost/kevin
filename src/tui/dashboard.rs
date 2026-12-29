@@ -434,17 +434,34 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
   let x = inner.x + column * 2;
   let room = inner.right().saturating_sub(x);
   if room >= 10 {
-    let label = match room {
-      46.. => "output, lines/min, last 10 min",
-      30.. => "output, lines/min",
-      _ => "lines/min",
+    // The numbers carry their unit. With less room the label shrinks
+    // first, then the numbers.
+    let now = d.stats.rate_now.round() as u64;
+    let peak = d.stats.rate_peak.round() as u64;
+    let full = format!("{now} lines/min now · peak {peak}");
+    let current = format!("{now} lines/min now");
+    let short = format!("{now} lines/min");
+    let choices = [
+      ("output rate, last 10 min", &full),
+      ("output rate", &full),
+      ("output", &full),
+      ("output rate", &current),
+      ("output", &current),
+      ("output", &short),
+      ("", &short),
+    ];
+    let fits = |label: &str, numbers: &str| {
+      let gap = if label.is_empty() { 0 } else { 2 };
+      width(label) + gap + width(numbers) <= room as usize
     };
-    let used = c.put(x, inner.y, label, room, c.dim());
-    let now = format!("{} now", d.stats.rate_now.round() as u64);
-    let both = format!("{now} · peak {}", d.stats.rate_peak.round() as u64);
-    let fits = |text: &str| used + 2 + width(text) as u16 <= room;
-    if let Some(text) = [both, now].iter().find(|text| fits(text)) {
-      c.put_right(inner.right(), inner.y, text, c.dim());
+    match choices.iter().find(|(label, numbers)| fits(label, numbers)) {
+      Some((label, numbers)) => {
+        c.put(x, inner.y, label, room, c.dim());
+        c.put_right(inner.right(), inner.y, numbers, c.dim());
+      }
+      None => {
+        c.put(x, inner.y, "lines/min", room, c.dim());
+      }
     }
     // The whole width is the ten minutes. With less room than sixty
     // columns, a column covers more than one ten-second bucket.

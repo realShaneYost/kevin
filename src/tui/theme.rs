@@ -2,6 +2,7 @@
 
 use ratatui_core::style::{Color, Modifier, Style};
 
+use crate::config::Truecolor;
 use crate::manager::status::State;
 
 #[derive(Debug, Clone, Copy)]
@@ -30,11 +31,10 @@ pub struct Theme {
 }
 
 impl Theme {
-  /// 24-bit colour when the terminal says it can, else the nearest of the
-  /// 256 standard colours.
-  pub fn from_env() -> Theme {
-    let truecolor = std::env::var("COLORTERM").is_ok_and(|v| v == "truecolor" || v == "24bit");
-    Theme::nord(truecolor)
+  /// The theme for the terminal kevin runs in: 24-bit colour where the
+  /// terminal takes it, else the nearest of the 256 standard colours.
+  pub fn for_terminal(setting: Truecolor) -> Theme {
+    Theme::nord(truecolor(setting, |name| std::env::var(name).ok()).0)
   }
 
   pub fn nord(truecolor: bool) -> Theme {
@@ -96,6 +96,82 @@ impl Theme {
   }
 }
 
+/// Terminals known to take 24-bit colour, by what they put in `TERM_PROGRAM`.
+const PROGRAMS: [&str; 7] = [
+  "iTerm.app",
+  "WezTerm",
+  "vscode",
+  "ghostty",
+  "Hyper",
+  "Tabby",
+  "rio",
+];
+
+/// The same, by the start of `TERM`.
+const TERMS: [&str; 7] = [
+  "xterm-kitty",
+  "xterm-ghostty",
+  "alacritty",
+  "wezterm",
+  "foot",
+  "contour",
+  "rio",
+];
+
+/// Whether to send 24-bit colours, and the reason in a few words. `var`
+/// reads an environment variable.
+///
+/// The 256 standard colours have no blue-grey, so without 24-bit colour the
+/// Nord background comes out as a plain grey. Few terminals set `COLORTERM`
+/// inside WSL, so that variable alone is not enough to go by.
+pub fn truecolor(setting: Truecolor, var: impl Fn(&str) -> Option<String>) -> (bool, String) {
+  let get = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+  match setting {
+    Truecolor::Always => return (true, "ui.truecolor is \"always\"".to_string()),
+    Truecolor::Never => return (false, "ui.truecolor is \"never\"".to_string()),
+    Truecolor::Auto => {}
+  }
+  if let Some(value) = get("COLORTERM")
+    && (value == "truecolor" || value == "24bit")
+  {
+    return (true, format!("COLORTERM is {value}"));
+  }
+  if get("WT_SESSION").is_some() {
+    return (true, "the terminal is Windows Terminal".to_string());
+  }
+  if get("WSL_DISTRO_NAME").is_some() {
+    // Windows Terminal, the Windows console, VS Code and mintty all take it.
+    return (
+      true,
+      "this is WSL, and Windows terminals take it".to_string(),
+    );
+  }
+  if let Some(program) = get("TERM_PROGRAM")
+    && PROGRAMS.contains(&program.as_str())
+  {
+    return (true, format!("the terminal is {program}"));
+  }
+  if let Some(term) = get("TERM")
+    && (term.contains("direct")
+      || term.contains("truecolor")
+      || TERMS.iter().any(|known| term.starts_with(known)))
+  {
+    return (true, format!("TERM is {term}"));
+  }
+  if get("TMUX").is_some() {
+    // tmux turns 24-bit colours into the nearest of 256 by itself when the
+    // terminal around it cannot show them.
+    return (
+      true,
+      "this is tmux, which converts where it has to".to_string(),
+    );
+  }
+  (
+    false,
+    "the terminal does not say that it takes 24-bit colour".to_string(),
+  )
+}
+
 /// The closest entry of the 256-colour table: the 6x6x6 cube or the grey ramp.
 fn nearest_256(r: u8, g: u8, b: u8) -> u8 {
   const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
@@ -134,6 +210,55 @@ mod tests {
     assert_eq!(nearest_256(255, 0, 0), 196);
     assert!(matches!(Theme::nord(true).bg, Color::Rgb(0x2E, 0x34, 0x40)));
     assert!(matches!(Theme::nord(false).bg, Color::Indexed(_)));
+  }
+
+  #[test]
+  fn the_nord_background_needs_24_bit_colour() {
+    // What a terminal without it shows: plain greys, with no blue in them.
+    assert_eq!(nearest_256(0x2E, 0x34, 0x40), 236);
+    assert_eq!(nearest_256(0x43, 0x4C, 0x5E), 239);
+  }
+
+  #[test]
+  fn decides_on_24_bit_colour_from_the_terminal() {
+    let with = |pairs: &'static [(&'static str, &'static str)]| {
+      move |name: &str| {
+        pairs
+          .iter()
+          .find(|(key, _)| *key == name)
+          .map(|(_, value)| value.to_string())
+      }
+    };
+    let auto = |pairs| truecolor(Truecolor::Auto, with(pairs)).0;
+    // A bare terminal says nothing, and gets the 256 colours.
+    assert!(!auto(&[]));
+    assert!(!auto(&[("TERM", "xterm-256color")]));
+    assert!(!auto(&[
+      ("COLORTERM", "yes"),
+      ("TERM_PROGRAM", "Apple_Terminal")
+    ]));
+    // An empty variable counts as not set.
+    assert!(!auto(&[("WT_SESSION", ""), ("COLORTERM", " ")]));
+    assert!(auto(&[("COLORTERM", "truecolor")]));
+    assert!(auto(&[("COLORTERM", "24bit")]));
+    // WSL: these terminals take 24-bit colour and do not set COLORTERM.
+    assert!(auto(&[("TERM", "xterm-256color"), ("WT_SESSION", "0a1b")]));
+    assert!(auto(&[
+      ("TERM", "xterm-256color"),
+      ("WSL_DISTRO_NAME", "Ubuntu")
+    ]));
+    assert!(auto(&[("TERM_PROGRAM", "vscode")]));
+    assert!(auto(&[("TERM", "xterm-kitty")]));
+    assert!(auto(&[("TERM", "xterm-direct")]));
+    assert!(auto(&[
+      ("TERM", "tmux-256color"),
+      ("TMUX", "/tmp/tmux-1000/default,1,0")
+    ]));
+    // The setting wins over everything the terminal says.
+    assert!(truecolor(Truecolor::Always, with(&[])).0);
+    assert!(!truecolor(Truecolor::Never, with(&[("COLORTERM", "truecolor")])).0);
+    let (_, why) = truecolor(Truecolor::Auto, with(&[("WT_SESSION", "0a1b")]));
+    assert_eq!(why, "the terminal is Windows Terminal");
   }
 
   #[test]

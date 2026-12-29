@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::config::Loaded;
+use crate::config::{Loaded, Truecolor};
 use crate::ipc::Op;
 use crate::ipc::client::{self, CallError};
 use crate::manager::procs::{Procs, TAG_VAR};
 use crate::manager::pty::{Pty, Spawn};
 use crate::paths;
+use crate::tui::theme;
 
 /// The hidden step the process-table check starts: a kevin that only sleeps.
 pub const NAP_STEP: &str = "__nap";
@@ -201,6 +202,32 @@ fn check_manager(report: &mut Report, socket: &Path) {
   }
 }
 
+/// Says whether the theme's colours reach the terminal as they are.
+fn check_colours(report: &mut Report, setting: Truecolor) {
+  let var = |name: &str| std::env::var(name).ok();
+  let (yes, why) = theme::truecolor(setting, var);
+  if yes {
+    report.ok("colours", format!("24-bit, because {why}"));
+  } else {
+    report.note(
+      "colours",
+      format!(
+        "the 256 standard colours, because {why}. They have no blue-grey, so the background \
+         shows as plain grey. If this terminal can show 24-bit colour, set truecolor = \
+         \"always\" under [ui]"
+      ),
+    );
+  }
+  if yes && var("TMUX").is_some_and(|value| !value.is_empty()) {
+    report.note(
+      "colours",
+      "inside tmux. If the background still shows as plain grey, tmux has not been told that \
+       the terminal around it takes 24-bit colour. In ~/.tmux.conf: \
+       set -as terminal-features \",xterm-256color:RGB\"",
+    );
+  }
+}
+
 /// Runs every check, prints one line each, and returns the exit code.
 pub fn run(explicit: Option<&Path>) -> i32 {
   let mut report = Report::default();
@@ -261,6 +288,8 @@ pub fn run(explicit: Option<&Path>) -> i32 {
   check_terminal(&mut report, &me);
   check_process_table(&mut report, &me);
   check_manager(&mut report, &loaded.socket_path());
+
+  check_colours(&mut report, loaded.config.ui.truecolor);
 
   if loaded.config.status.waiting_patterns.is_empty() {
     report.note(

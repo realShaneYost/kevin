@@ -10,7 +10,7 @@
 │     Survey the Qt model/view notes for gaps           ││ cwd ~/notes                                      claims projects/telemetry/uart.md                  │
 │                                                       │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
 │ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
-│     Compare build flags across targets                ││ last output           waiting on you        output, lines/min, last 10 min          0 now · peak 41 │
+│     Compare build flags across targets                ││ last output           waiting on you        output rate, last 10 min      0 lines/min now · peak 41 │
 │                                                       ││ 3:10 ago              3:10                   ▁▃▆ ▁▄▆ ▁▇ ▂▄▇ ▂▅█ ▃█ ▃▆ ▁▃▆ ▁▄▆▁▄▇ ▂                  │
 │ ✗ 5 test-triage                       exited     9:20 ││                       ▲ needs an answer     ▆███▆███▇██▇███▇█████████▆███▆██████▇█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ │
 │     Triage the failing unit tests                     ││ cpu 3% · mem 212 MB · tokens not available yet                                     t full telemetry │

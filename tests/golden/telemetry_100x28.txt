@@ -19,7 +19,7 @@
 │ ████████████████████▆▆▆          ▆▆▆█████████████████             ██████████████████████████████ │
 │ ███████████████████████▁▁▁▁▁▁▁   ████████████████████▆▆▆▂▂▂▂▂▂▂   ██████████████████████████████ │
 │ 17:54                      now   17:54                      now   17:54                      now │
-│ peak 41 · avg 22                 peak 64% · avg 28%               peak 214 MB · start 96 MB      │
+│ peak 41 · avg 22 lines/min       peak 64% · avg 28%               peak 214 MB · start 96 MB      │
 │                                                                                                  │
 │ last output     waiting on you  uptime          child processes output total    pid              │
 │ 3:10 ago        3:10            11:48           0               1,284 lines     48213            │

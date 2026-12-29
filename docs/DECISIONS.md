@@ -97,3 +97,8 @@ Choices made while building, where the spec was silent. One line each. The large
 - Idle cost, measured on the Mac with two silent agents: the manager used 0.2 seconds of CPU in 20 seconds, about 1% of one core, and 11 MB of memory.
 - `q` asks before quitting while any agent process is alive, including the second or so in which a finished agent is being closed.
 - README and TUNING.md name the real agent CLI's commands only where the spec gives them (`devin-fed mcp add kevin -- kevin mcp`, the `agent_args` example). Everything about how that CLI behaves is written as a thing to check, because it could not be run here.
+
+## After M6
+
+- 24-bit colour is no longer decided by `COLORTERM` alone. Terminals under WSL take 24-bit colour and rarely set that variable, so kevin fell back to the 256 standard colours there. Those have no blue-grey, and the Nord background came out as a plain grey that reads as brownish next to the blues. Kevin now also goes by Windows Terminal's `WT_SESSION`, by `WSL_DISTRO_NAME`, by a short list of terminal names, and by tmux, which converts by itself where it has to. `ui.truecolor` (`"auto"`, `"always"`, `"never"`) overrides the guess, and `kevin doctor` has a `colours` line that says what was decided and why.
+- The numbers next to the output-rate bars carry their unit (`12 lines/min now · peak 40`). In a narrow pane the label goes before the unit does.

@@ -452,7 +452,8 @@ fn the_telemetry_view() {
   term.wait_for_text("2 silent", SOON);
 
   // The dashboard's own Telemetry box, for the selected agent.
-  term.wait_for_text("output, lines/min, last 10 min", SOON);
+  term.wait_for_text("output rate, last 10 min", SOON);
+  term.wait_for_text("lines/min now", SOON);
   term.wait_for("cpu and memory figures on the dashboard", SOON, |screen| {
     let text = screen.text();
     text.contains("tokens not available yet") && text.contains(" MB · ") && text.contains("cpu ")
