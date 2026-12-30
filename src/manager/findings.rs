@@ -13,6 +13,14 @@ pub fn file_name(date: &str, agent: &str) -> String {
   format!("{date}-{agent}.md")
 }
 
+/// A file's time of change and length. A different pair means it was written again.
+pub type Stamp = (SystemTime, u64);
+
+pub fn stamp(path: &Path) -> Option<Stamp> {
+  let meta = fs::metadata(path).ok()?;
+  Some((meta.modified().ok()?, meta.len()))
+}
+
 /// Decides when an agent's findings file counts as finished: it exists, it
 /// was written after the agent started, and it has stopped changing for the
 /// grace period.

@@ -9,7 +9,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -42,9 +42,13 @@ Steps, joined by commas:
   paint            draw a card of colours, attributes and wide characters
   detach:<secs>    start a child in its own session that sleeps that long
   deaf             from here on ignore /exit, SIGTERM and SIGHUP
+  forgetful        from here on leave the findings file alone when asked to update it
 
 A line `script: <steps>` anywhere in the prompt also sets the script.
 With no script it runs work:5,finish. Type /exit to quit.
+
+At the idle prompt a line `script: <steps>` runs more steps. A line that asks
+to update the findings file adds what was typed since to that file.
 
 With --export it writes the conversation to FILE the way an agent CLI does
 after each turn: one model call per step, one for every two seconds of work
@@ -64,6 +68,7 @@ pub enum Step {
   Paint,
   Detach(f64),
   Deaf,
+  Forgetful,
 }
 
 /// Parses `work:3,ask:"which one?",finish`. Commas inside double quotes do
@@ -129,6 +134,7 @@ pub fn parse_script(text: &str) -> Result<Vec<Step>, String> {
       "finish" => Step::Finish,
       "paint" => Step::Paint,
       "deaf" => Step::Deaf,
+      "forgetful" => Step::Forgetful,
       other => return Err(format!("unknown step {other:?}")),
     });
   }
@@ -183,6 +189,7 @@ impl Step {
       Step::Paint => "paint".to_string(),
       Step::Detach(s) => format!("detach:{s}"),
       Step::Deaf => "deaf".to_string(),
+      Step::Forgetful => "forgetful".to_string(),
     }
   }
 }
@@ -373,6 +380,11 @@ struct App {
   keys: bool,
   spin: usize,
   export: Option<Export>,
+  /// The findings file, once it is written.
+  findings_file: Option<PathBuf>,
+  /// The lines typed since then.
+  since_findings: Vec<String>,
+  forgetful: bool,
 }
 
 const PASTE_START: &[u8] = b"\x1b[200~";
@@ -460,6 +472,9 @@ impl App {
       keys: false,
       spin: 0,
       export: None,
+      findings_file: None,
+      since_findings: Vec::new(),
+      forgetful: false,
     };
     // Alternate screen, bracketed paste on, then ask where the cursor is.
     app.write("\x1b[?1049h\x1b[?2004h");
@@ -601,7 +616,36 @@ impl App {
     if let Some(export) = &mut self.export {
       export.say("user", line);
     }
+    match self.findings_file.clone() {
+      Some(path) if asks_for_findings(line, &path) => self.update_findings(&path),
+      Some(_) => self.since_findings.push(line.to_string()),
+      None => {}
+    }
     self.turn("noted");
+  }
+
+  /// Adds what was typed since the findings to the findings file.
+  fn update_findings(&mut self, path: &Path) {
+    if self.forgetful {
+      self.emit("forgetful: the findings stay as they are");
+      return;
+    }
+    let old = std::fs::read_to_string(path).unwrap_or_default();
+    let kept = old.split(AFTER_FINDINGS).next().unwrap_or_default();
+    let mut text = format!("{}\n{AFTER_FINDINGS}\n", kept.trim_end());
+    if self.since_findings.is_empty() {
+      text.push_str("- Nothing more was asked.\n");
+    }
+    for line in &self.since_findings {
+      text.push_str(&format!("- {line}\n"));
+    }
+    match std::fs::write(path, text) {
+      Ok(()) => self.emit(&format!("updated findings in {}", path.display())),
+      Err(e) => self.emit(&format!(
+        "could not update findings in {}: {e}",
+        path.display()
+      )),
+    }
   }
 
   fn resize(&mut self) {
@@ -827,6 +871,8 @@ impl App {
           if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             let _ = std::fs::create_dir_all(dir);
           }
+          self.findings_file = Some(path.clone());
+          self.since_findings.clear();
           match std::fs::write(&path, text) {
             Ok(()) => self.emit(&format!("wrote findings to {}", path.display())),
             Err(e) => self.emit(&format!(
@@ -907,6 +953,10 @@ impl App {
         Step::Deaf => {
           self.deaf = true;
           self.emit("deaf: ignoring /exit, SIGTERM and SIGHUP from now on");
+        }
+        Step::Forgetful => {
+          self.forgetful = true;
+          self.emit("forgetful: the findings file is left alone from now on");
         }
       }
       self.turn(&format!("finished {}", labels[index]));
@@ -1029,8 +1079,38 @@ fn session(app: &mut App, options: Options) -> Flow<()> {
   app.draw_status();
   app.emit("script finished. idle at the prompt");
   loop {
-    app.pump(None, false)?;
+    let Some(line) = app.pump(None, true)? else {
+      continue;
+    };
+    app.emit(&format!("you: {line}"));
+    // More steps, typed at the prompt.
+    let more = line.trim().strip_prefix("script:").map(parse_script);
+    match more {
+      Some(Ok(steps)) => {
+        if let Some(export) = &mut app.export {
+          export.say("user", &line);
+        }
+        app.since_findings.push(line.clone());
+        let findings = app.findings_file.clone();
+        app.run_steps(&steps, &task, findings)?;
+        app.step_label = "idle".to_string();
+        app.draw_status();
+      }
+      Some(Err(e)) => app.emit(&format!("bad script: {e}")),
+      None => app.typed(&line),
+    }
   }
+}
+
+/// The heading over what was done after the findings were written.
+const AFTER_FINDINGS: &str = "## After the findings";
+
+/// Whether a typed line asks for the findings file to be brought up to date.
+fn asks_for_findings(line: &str, path: &Path) -> bool {
+  let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+  let line = line.to_lowercase();
+  line.contains("update your findings")
+    || name.is_some_and(|name| line.contains(&name.to_lowercase()))
 }
 
 fn secs_arg(arg: Option<&String>) -> f64 {
@@ -1085,7 +1165,8 @@ mod tests {
       ]
     );
     assert_eq!(
-      parse_script(" crash:3 , heavy:2,spinner:1,silent:4,keys:5,paint,detach:30,deaf ").unwrap(),
+      parse_script(" crash:3 , heavy:2,spinner:1,silent:4,keys:5,paint,detach:30,deaf,forgetful ")
+        .unwrap(),
       vec![
         Step::Crash(3),
         Step::Heavy(2.0),
@@ -1094,7 +1175,8 @@ mod tests {
         Step::Keys(5.0),
         Step::Paint,
         Step::Detach(30.0),
-        Step::Deaf
+        Step::Deaf,
+        Step::Forgetful
       ]
     );
     assert_eq!(

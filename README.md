@@ -51,12 +51,13 @@ Then, in pane 1:
 2. After a few seconds it turns yellow: `▲ needs input`. The Last output box shows its question.
 3. Press `enter`. The agent's own screen fills the pane. Type an answer and press Enter.
 4. Press `ctrl-]`. You are back on the dashboard and the agent carries on.
-5. It writes its findings file, shows `done`, and closes itself. Press `f` to read the findings.
-6. Press `t` for the telemetry view, `esc` to come back, `q` to quit.
+5. It writes its findings file and shows `done`. Press `f` to read the findings. The agent stays open at its prompt.
+6. Press `x` to close it. Its row stays until you press `d`.
+7. Press `t` for the telemetry view, `esc` to come back, `q` to quit.
 
 `kevin.dev.toml` points kevin at the fake agent. Started without a config file, kevin looks for `devin-fed`, and says so on its bottom line if it is not installed.
 
-The last line of the Telemetry box shows token counts, a cost and a model name. With the fake agent they are made up: `kevin.dev.toml` asks it for an export file, the way [Token counts](#token-counts) describes for a real agent CLI.
+The Telemetry box shows a cost in ACUs, token counts and a model name. With the fake agent they are made up: `kevin.dev.toml` asks it for an export file, the way [Token counts](#token-counts) describes for a real agent CLI.
 
 The text after `script:` is for the fake agent only. It tells it what to act out:
 
@@ -73,6 +74,9 @@ The text after `script:` is for the fake agent only. It tells it what to act out
 | `paint` | prints colours, text attributes and wide characters |
 | `detach:<secs>` | starts a child in a session of its own that sleeps that long |
 | `deaf` | ignores `/exit`, `SIGTERM` and `SIGHUP` from then on |
+| `forgetful` | leaves its findings file alone when asked to update it |
+
+At its prompt after the script, the fake agent takes a line `script: <steps>` as more steps to act out. A line that asks it to update its findings file adds what was typed since to that file.
 
 ## Keys
 
@@ -83,7 +87,7 @@ The text after `script:` is for the fake agent only. It tells it what to act out
 | Dashboard | `1` to `9` | attach to the agent with that number |
 | Dashboard | `t` | telemetry view |
 | Dashboard | `n` | new agent, from a one-line task |
-| Dashboard | `x` | close the selected agent (asks first if it has not finished) |
+| Dashboard | `x` | close the selected agent (asks first if it has not finished). See [Closing an agent](#closing-an-agent) |
 | Dashboard | `d` | remove a finished agent's row |
 | Dashboard | `f` | read the selected agent's findings file |
 | Dashboard | `q` or `ctrl-c` | quit (asks first if agents are running) |
@@ -159,7 +163,32 @@ Patterns in `status.waiting_patterns` are regular expressions in the usual Rust 
 
 The Agents list shows the agents that wait on you first, then the rest. In both groups the newest agent is on top. An agent's number never changes, so `1` to `9` always attach to the same one.
 
-The bars in the Telemetry box are the selected agent's output rate: the lines it printed per minute, over the last ten minutes. CPU and memory are for the agent's process and everything it starts on this machine.
+Without token counts, the Telemetry box shows the selected agent's output rate as bars: the lines it printed per minute, over the last ten minutes. With them it shows what the agent used, and what all agents used today and this month. [Token counts](#token-counts) has the details. CPU and memory are for the agent's process and everything it starts on this machine.
+
+## Closing an agent
+
+An agent that has written its findings is `done`, and stays open at its prompt. Its findings can be read at once. In the Agents list it reads `done` while it is open and `closed` once it has left. To give it more work, attach, type, and detach. The Task box then says `more work since its findings`, because the findings file does not know about that work.
+
+`x` closes the selected agent:
+
+- **A done agent that got no more work** is asked to leave: kevin types `/exit` into it.
+- **A done agent that got more work** is first asked to bring its findings up to date. Kevin types one line into it, `close.wrap_up_input`, which names the findings file. If the agent is still busy, kevin waits until its screen has come to rest before it types. When the file has been saved again, kevin types `/exit`. The Task box says `updating its findings` in the meantime. `x` a second time does not wait and closes it at once.
+- **An agent that is not done** is stopped with a signal, after kevin has asked whether you mean it.
+
+A line you type that starts with `/`, such as `/usage`, is a command of the agent CLI's own and does not count as more work. Neither does an empty line.
+
+If the findings file is not saved again within `wrap_up_timeout_secs` (five minutes), the agent stays open and the Task box says `findings not updated`. Attach to see why. `x` then closes it without asking again.
+
+A done agent that was given more work can stop at a question, like any agent. It shows as `needs input` until it is answered. Kevin does not type its line into a question.
+
+Quitting kevin closes every agent and does not ask for findings to be updated. The quit dialog says so when it matters.
+
+To have agents closed as soon as their findings are written, the way earlier versions did:
+
+```toml
+[close]
+auto_close = true
+```
 
 ## Token counts
 
@@ -179,14 +208,29 @@ Kevin then starts every agent with these arguments, with `{file}` replaced by a 
 
 If the agent started subagents of its own and the file holds their conversations, what they used is counted in.
 
-The dashboard's Telemetry box shows them on its last line: `tokens 2.4M · acus 1.82 · model …`. The telemetry view has a tokens column, a chart of the running total, and the cost, model and number of model calls in its row of facts. The figures stay after the agent has ended.
+With token counts on, the dashboard's Telemetry box is about what was used:
+
+```text
+last output   waiting on you      this agent                     all agents today   this month
+3:10 ago      3:10                1.82 ACUs                      14.2 ACUs          212 ACUs
+              ▲ needs an answer   for 2.4M tokens · 88% cached   for 31.0M tokens   for 1.2B tokens
+cpu 3% · mem 212 MB · output 0 lines/min · model atlas-2 · effort high         t full telemetry
+```
+
+- **this agent** is the selected agent: its cost, and the tokens that cost was for. "Cached" is the share of its input that came from the cache.
+- **all agents today** and **this month** add up every agent kevin started, on this machine, by calendar day and month: the ones that have ended and the ones still running. They are still there after kevin is started again, and they show with no agent in the list.
+
+In a narrow pane the columns that have no room go to the last line (`today 14.2 ACUs`), and the smaller figures make way. The telemetry view has a tokens column, a chart of the running total, and the cost, model and number of model calls in its row of facts. An agent's figures stay after it has ended.
+
+The totals come from `~/.kevin/spent.jsonl`. When an agent ends, kevin adds one line to it: the day, the agent's name, the model, ACUs, tokens and the number of model calls. It holds no text of any conversation. Deleting the file starts the totals again.
 
 Things to know:
 
 - **The numbers move when the CLI writes the file**, which is after a turn, not during one. Until an agent's first turn is over, the views say "not available yet". An agent started without `export_args` says "not set up".
 - **The export file holds the whole conversation.** Kevin reads the figures above out of it and skips the rest: the text is never kept, shown or logged. The file is in a directory only your user can open, and kevin removes it when the agent has ended. `keep_files = true` under `[usage]` keeps it.
 - **The totals go into the log** when an agent ends, as one line: `agent <name> used: model …, … input tokens (… from the cache), … output tokens, … ACUs, … model calls, … tool calls`.
-- **Kevin counts its own agents only.** What your main session uses is not in these figures.
+- **Kevin counts its own agents only.** What your main session uses is not in these figures, so the totals are lower than what the account was charged. They are what the background agents cost.
+- **An agent that was running when kevin was killed** is not in the totals. One that ends, or is closed when kevin quits, is.
 - The format was read from a sample file with its numbers blanked out. [docs/TUNING.md](docs/TUNING.md) section 6 lists what to compare against the CLI's own figures before trusting the numbers.
 
 ## Files kevin writes
@@ -198,6 +242,7 @@ Things to know:
 | `~/.kevin/tasks/` | the task text given to each agent |
 | `~/.kevin/pty/` | each agent's raw terminal output, only with `debug.record_pty = true` |
 | `~/.kevin/usage/` | each running agent's export file, only with `usage.export_args`. The agent CLI writes it, and kevin removes it when the agent has ended |
+| `~/.kevin/spent.jsonl` | one line of numbers for each agent that has ended, only with `usage.export_args`. The day's and the month's totals are added up from it |
 | `<launch_dir>/agents/findings/` | created if missing. The agents write their findings files here |
 
 `KEVIN_HOME` moves `~/.kevin`. `KEVIN_SOCKET` moves the socket alone.
@@ -232,7 +277,7 @@ grep "^$manager " kevin.trace | grep 'socket(' | grep -v AF_UNIX
 
 That prints nothing, whatever the agents do. A quicker look on either system, while kevin runs: `lsof -a -i -p $(pgrep -o -x kevin)` lists the manager's internet sockets, and lists none.
 
-The "telemetry" view is a display on this machine. The numbers come from the local process table and from the export files the agent CLI writes on this machine. They are drawn, and are not stored or sent.
+The "telemetry" view is a display on this machine. The numbers come from the local process table and from the export files the agent CLI writes on this machine. They are drawn. With token counts on, what each agent used is also kept in `~/.kevin/spent.jsonl`, on this machine. Nothing is sent anywhere.
 
 ## Tests
 
@@ -249,7 +294,7 @@ The pictures of the three views in `tests/golden/` are plain text. After a delib
 ## Not in this version
 
 - **Scrolling back** in the attached view. The agent CLI's own scrolling works as usual.
-- **A record of past agents.** What an agent used is shown while its row is there, and written to the log when it ends. Nothing adds it up by day.
+- **A report of past agents.** `~/.kevin/spent.jsonl` has what each agent used, and the dashboard adds it up by day and month. Nothing turns it into a report.
 - **Locking of notes.** `--claim` only warns when two agents name the same path.
 - **Running without its pane.** Closing kevin's pane closes its agents.
 - **Keys from the newer keyboard protocols.** `shift-enter` reaches the agent as a plain Enter. `alt-enter` and `ctrl-j` pass through as they are.
@@ -263,6 +308,8 @@ The pictures of the three views in `tests/golden/` are plain text. After a delib
 | `agent_cmd "…" was not found on PATH` | The message names the config the manager runs on. Usually the manager was started without `--config`, or from another directory than the one with `kevin.toml` |
 | `kevin: pane too small` | Make the pane at least 100 by 28 |
 | The background is a plain or brownish grey, not Nord's blue-grey | Kevin is sending the 256 standard colours, which have no blue-grey. The `colours` line of `kevin doctor` says why. Set `truecolor = "always"` under `[ui]`. Inside tmux, tmux must also be told that the terminal around it takes 24-bit colour: `set -as terminal-features ",xterm-256color:RGB"` in `~/.tmux.conf` |
+| A done agent does not close | That is the default now: [Closing an agent](#closing-an-agent). Press `x`, or set `auto_close = true` |
+| The Task box says `findings not updated` | The agent was asked to update its findings before closing and did not save the file in time. Attach to see what it did. `x` closes it without asking again |
 | Tokens say `not set up` | Token counts are off: [Token counts](#token-counts). The `token counts` line of `kevin doctor` says so too |
 | Tokens stay at `not available yet` | The agent CLI has not written its export file, or kevin cannot read it. `ls -l ~/.kevin/usage/` while the agent runs shows whether the file is there. If it is, `~/.kevin/kevin.log` says why it could not be read |
 | Every agent ends at once after `export_args` was set | The agent CLI does not know those arguments. Attach to the ended agent to read what it printed |

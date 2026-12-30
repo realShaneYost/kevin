@@ -102,13 +102,13 @@ The usual Rust regular-expression syntax, with one limit: `\w`, `\d`, `\s` and `
 
 ## 3. Finishing and closing
 
-An agent is `done` when its findings file exists, was written after the agent started, and has not changed for `done_grace_secs` (5 seconds). Kevin then closes it:
+An agent is `done` when its findings file exists, was written after the agent started, and has not changed for `done_grace_secs` (5 seconds). It stays open until you press `x` on it. Kevin then closes it:
 
 1. It types `close.exit_input` into the agent. The default is `/exit` and Enter.
 2. If the process is still there after `exit_timeout_secs` (10), kevin sends `SIGTERM`.
 3. If it is still there after `term_timeout_secs` (5), kevin sends `SIGKILL`.
 
-To check that step 1 is enough, let one agent finish and read `~/.kevin/kevin.log`:
+To check that step 1 is enough, let one agent finish, press `x` on it, and read `~/.kevin/kevin.log`:
 
 ```text
 agent demo: working -> done
@@ -127,8 +127,35 @@ exit_input = "/quit\r"
 
 Two more settings:
 
-- An agent that writes its findings in several slow steps may be closed before the last one. Raise `done_grace_secs`.
-- `auto_close = false` leaves finished agents running, so you can attach and go on with them. Close them with `x`.
+- An agent that writes its findings in several slow steps shows `done` before the last one. Raise `done_grace_secs`.
+- `auto_close = true` closes an agent as soon as it is done, without `x`. Nothing can be typed into it after its findings then.
+
+### The update before closing
+
+A done agent that you gave more work is asked to bring its findings up to date when you press `x` (README, "Closing an agent"). Check it once: let an agent finish, attach, give it a small extra task, detach when it is through, press `x`, and read the log:
+
+```text
+agent demo: given more work after its findings
+agent demo: asked to update its findings
+agent demo: typing the wrap-up
+agent demo: findings file is up to date
+agent demo: sending the exit input
+agent demo: done -> closed
+```
+
+Then read the findings file. It should cover the extra task. What can go wrong:
+
+- **The line is typed but not sent.** It sits in the CLI's input box. Kevin pastes the line and then types Enter, the same way it delivers a task with `task_delivery = "type"`. Attach, press Enter yourself, and note it: the CLI may need a moment between the paste and the Enter.
+- **The agent answers in the conversation and does not touch the file.** Kevin waits for the file to be saved again, for `wrap_up_timeout_secs` (300). Then the agent stays open and shows `findings not updated`. Say it more plainly in `wrap_up_input`. `{findings_path}` in it stands for the file:
+
+  ```toml
+  [close]
+  wrap_up_input = "Rewrite the file {findings_path} now so that it also covers everything you did after you first wrote it. Do nothing else."
+  ```
+
+- **The line is never typed.** Kevin types it when the agent's screen has held still for a second (`task.type_after_quiet_secs`). The log then has `asked to update its findings` and no `typing the wrap-up`. If the CLI's idle screen keeps moving, a clock or an animation, it never holds still. Note what moves, and press `x` twice to close without the update.
+- **The agent asks before it writes the file.** It shows as `needs input`. Attach and answer.
+- `wrap_up_input = ""` turns the update off. `x` then closes a done agent at once.
 
 ## 4. Does it draw correctly
 
@@ -161,8 +188,9 @@ If something is wrong:
 - **CPU and memory** are for the agent's process and everything it starts, on this machine. The model's thinking happens on a server, so a thinking agent sits near zero. A jump means it ran something heavy locally. CPU is in percent of one core.
 - **Tokens** come from the agent CLI's export file, once `export_args` is set under `[usage]` (README, "Token counts"). The format was read from a sample file with its numbers blanked out, so compare once before trusting what kevin shows:
   1. **The file appears.** Start an agent, and after its first turn run `ls -l ~/.kevin/usage/`. A file named `<date>-<agent>.json` should be there. If the CLI refuses the arguments, the agent ends at once and its last screen says why.
-  2. **The totals match the CLI's own.** Set `auto_close = false`, let an agent finish, attach to it and ask the CLI for its own figures (its documentation lists `/session-stats` and `/usage`). Compare tokens and ACUs with the dashboard. Asking adds no model call, so the numbers should be the same.
+  2. **The totals match the CLI's own.** Let an agent finish, attach to it and ask the CLI for its own figures (its documentation lists `/session-stats` and `/usage`). Compare tokens and ACUs with "this agent" on the dashboard. Asking adds no model call, so the numbers should be the same.
   3. **`committed_acu_cost` is the cost of one step.** Kevin adds that number up over the steps. If the CLI writes a running total there instead, kevin's ACU figure is far too high, and the comparison in 2 shows it.
   4. **Input tokens include the cached ones.** The format says so, and kevin shows "cached" as a share of the input. If the cached figure comes out larger than the input, the CLI counts them apart.
   5. **Subagents.** If an agent starts subagents of its own, kevin counts their conversations in when the file holds them. Compare once for such an agent too.
   6. **When the numbers move.** The file is written after a turn. Watch whether a long task counts as one turn, in which case the numbers arrive at its end, or as many.
+  7. **The day's total.** "all agents today" is the agents kevin started. Compare it once with what the account's usage page says for the day: the difference is what the main session used.

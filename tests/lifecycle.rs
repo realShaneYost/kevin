@@ -556,6 +556,223 @@ fn with_auto_close_off_a_done_agent_stays_until_it_is_closed() {
     kevin.transitions("fin"),
     ["starting -> working", "working -> done", "done -> closed"]
   );
+  assert!(
+    !kevin.log().contains("wrap-up"),
+    "nothing was typed after its findings, so there is nothing to add"
+  );
+}
+
+fn findings_of(kevin: &Kevin, name: &str) -> String {
+  let file = format!("findings/{}-{name}.md", kevin::paths::today());
+  std::fs::read_to_string(kevin.vault.join(file)).expect("the findings file")
+}
+
+fn wait_note(kevin: &Kevin, name: &str, note: Option<&str>) {
+  let what = format!("the remark {note:?} on {name}");
+  wait_until(&what, SOON, || kevin.agent(name).note.as_deref() == note);
+}
+
+const MORE_WORK: Option<&str> = Some("more work since its findings");
+
+/// A done agent that was given more work is asked to bring its findings up
+/// to date when it is closed, and leaves once the file is saved.
+#[test]
+fn a_done_agent_given_more_work_updates_its_findings_before_it_closes() {
+  let kevin = Kevin::start_with(&[("close.auto_close", "false")]);
+  kevin.spawn_agent("more", "work:0.2,finish");
+  kevin.wait_state("more", State::Done, SOON);
+
+  // A command of the CLI's own and an empty line are not more work.
+  kevin.ok(&["send", "more", "/usage\\r"]);
+  kevin.ok(&["send", "more", "\\r"]);
+  kevin.wait_screen("more", "you: /usage", SOON);
+  assert_eq!(kevin.agent("more").note, None);
+
+  kevin.ok(&["send", "more", "also check the HAL default\\r"]);
+  wait_note(&kevin, "more", MORE_WORK);
+  assert_eq!(kevin.agent("more").state, State::Done);
+  assert!(!findings_of(&kevin, "more").contains("HAL default"));
+
+  let said = kevin.ok(&["close", "more"]);
+  assert!(said.contains("to update its findings"), "{said}");
+  kevin.wait_state("more", State::Closed, SOON);
+  let findings = findings_of(&kevin, "more");
+  assert!(
+    findings.contains("## After the findings") && findings.contains("- also check the HAL default"),
+    "{findings}"
+  );
+  assert!(
+    findings.starts_with("Fake agent more finished its script."),
+    "{findings}"
+  );
+  let agent = kevin.agent("more");
+  assert_eq!(agent.exit_code, Some(0), "asked to leave, not signalled");
+  assert_eq!(agent.note, None);
+  let screen = kevin.screen_of("more");
+  assert!(
+    screen.contains(&format!(
+      "Update your findings file findings/{}-more.md",
+      kevin::paths::today()
+    )),
+    "{screen}"
+  );
+  let log = kevin.log();
+  let order = [
+    "asked to update its findings",
+    "typing the wrap-up",
+    "findings file is up to date",
+    "sending the exit input",
+  ];
+  let places: Vec<_> = order.iter().map(|text| log.find(text)).collect();
+  assert!(places.iter().all(Option::is_some), "{log}");
+  assert!(places.is_sorted(), "{log}");
+  assert_eq!(
+    kevin.transitions("more"),
+    ["starting -> working", "working -> done", "done -> closed"]
+  );
+}
+
+/// Closing it a second time does not wait for the findings.
+#[test]
+fn a_second_close_does_not_wait_for_the_findings() {
+  let kevin = Kevin::start_with(&[("close.auto_close", "false")]);
+  kevin.spawn_agent("slow", "work:0.2,finish,forgetful");
+  kevin.wait_state("slow", State::Done, SOON);
+  kevin.ok(&["send", "slow", "one more thing\\r"]);
+  wait_note(&kevin, "slow", MORE_WORK);
+
+  kevin.ok(&["close", "slow"]);
+  wait_note(&kevin, "slow", Some("updating its findings"));
+  kevin.wait_screen("slow", "forgetful: the findings stay as they are", SOON);
+  std::thread::sleep(Duration::from_millis(600));
+  assert_eq!(kevin.agent("slow").state, State::Done, "still waiting");
+
+  assert_eq!(kevin.ok(&["close", "slow"]).trim(), "Closing agent slow.");
+  kevin.wait_state("slow", State::Closed, SOON);
+  assert_eq!(kevin.agent("slow").exit_code, Some(0));
+  assert!(!findings_of(&kevin, "slow").contains("After the findings"));
+  assert!(kevin.log().contains("not waiting for its findings"));
+}
+
+/// An agent that does not save its findings again stays open, and is not
+/// asked a second time.
+#[test]
+fn an_agent_that_does_not_update_its_findings_stays_open() {
+  let kevin = Kevin::start_with(&[
+    ("close.auto_close", "false"),
+    ("close.wrap_up_timeout_secs", "0.6"),
+    ("task.type_after_quiet_secs", "0.1"),
+  ]);
+  kevin.spawn_agent("stuck", "work:0.2,finish,forgetful");
+  kevin.wait_state("stuck", State::Done, SOON);
+  kevin.ok(&["send", "stuck", "one more thing\\r"]);
+  wait_note(&kevin, "stuck", MORE_WORK);
+
+  kevin.ok(&["close", "stuck"]);
+  wait_note(&kevin, "stuck", Some("findings not updated"));
+  let agent = kevin.agent("stuck");
+  assert_eq!(agent.state, State::Done);
+  assert!(Procs::new().unwrap().exists(agent.pid.unwrap()));
+  assert!(kevin.log().contains("the file was not saved again in time"));
+
+  assert_eq!(kevin.ok(&["close", "stuck"]).trim(), "Closing agent stuck.");
+  kevin.wait_state("stuck", State::Closed, SOON);
+  assert_eq!(kevin.log().matches("typing the wrap-up").count(), 1);
+}
+
+/// Closed while it is still busy with the extra work, the agent is asked
+/// when it has come to rest, not in the middle of it.
+#[test]
+fn the_wrap_up_waits_for_a_busy_agent() {
+  // The fake agent prints a line every half second while it works. The
+  // default wait of one second without a change is longer than that.
+  let kevin = Kevin::start_with(&[("close.auto_close", "false")]);
+  kevin.spawn_agent("busy", "work:0.2,finish");
+  kevin.wait_state("busy", State::Done, SOON);
+  kevin.ok(&["send", "busy", "script: work:2\\r"]);
+  wait_note(&kevin, "busy", MORE_WORK);
+  kevin.wait_screen("busy", "working on it, line 2", SOON);
+
+  kevin.ok(&["close", "busy"]);
+  wait_note(&kevin, "busy", Some("updating its findings"));
+  assert!(
+    !kevin.log().contains("typing the wrap-up"),
+    "the agent is still printing"
+  );
+  kevin.wait_state("busy", State::Closed, SOON);
+  let screen = kevin.screen_of("busy");
+  let last_work = screen.rfind("working on it").expect("the extra work");
+  let asked = screen
+    .find("Update your findings file")
+    .expect("the wrap-up");
+  assert!(last_work < asked, "{screen}");
+  assert!(findings_of(&kevin, "busy").contains("- script: work:2"));
+}
+
+/// With no wrap-up line in the config a done agent is just asked to leave.
+#[test]
+fn the_wrap_up_can_be_turned_off() {
+  let kevin = Kevin::start_with(&[
+    ("close.auto_close", "false"),
+    ("close.wrap_up_input", "\"\""),
+  ]);
+  kevin.spawn_agent("plain", "work:0.2,finish");
+  kevin.wait_state("plain", State::Done, SOON);
+  kevin.ok(&["send", "plain", "one more thing\\r"]);
+  wait_note(&kevin, "plain", MORE_WORK);
+  assert_eq!(kevin.ok(&["close", "plain"]).trim(), "Closing agent plain.");
+  kevin.wait_state("plain", State::Closed, SOON);
+  assert!(!kevin.log().contains("typing the wrap-up"));
+}
+
+/// A done agent that was given more work can stop at a question. It is
+/// shown as waiting, and nothing is typed into the question.
+#[test]
+fn a_done_agent_given_more_work_can_need_input() {
+  let kevin = Kevin::start_with(&[("close.auto_close", "false")]);
+  kevin.spawn_agent("asker", "work:0.2,finish");
+  kevin.wait_state("asker", State::Done, SOON);
+  kevin.ok(&["send", "asker", "script: ask:overwrite it?,work:1\\r"]);
+  kevin.wait_state("asker", State::NeedsInput, SOON);
+
+  kevin.ok(&["send", "asker", "yes\\r"]);
+  kevin.wait_state("asker", State::Done, SOON);
+  // The work after the answer moves the question off the screen's last lines.
+  kevin.wait_screen("asker", "working on it, line 2", SOON);
+  assert_eq!(
+    kevin.transitions("asker"),
+    [
+      "starting -> working",
+      "working -> done",
+      "done -> needs_input",
+      "needs_input -> done"
+    ]
+  );
+  assert_eq!(kevin.agent("asker").note.as_deref(), MORE_WORK);
+
+  kevin.ok(&["close", "asker"]);
+  kevin.wait_state("asker", State::Closed, SOON);
+  let findings = findings_of(&kevin, "asker");
+  assert!(findings.contains("- script: ask:"), "{findings}");
+}
+
+/// Before the question has been noticed, closing still types nothing into it.
+#[test]
+fn the_wrap_up_is_not_typed_into_a_question() {
+  let kevin = Kevin::start_with(&[
+    ("close.auto_close", "false"),
+    ("status.waiting_after_secs", "600"),
+  ]);
+  kevin.spawn_agent("asker", "work:0.2,finish");
+  kevin.wait_state("asker", State::Done, SOON);
+  kevin.ok(&["send", "asker", "script: ask:overwrite it?\\r"]);
+  kevin.wait_screen("asker", "? waiting for input", SOON);
+  assert_eq!(kevin.agent("asker").state, State::Done);
+
+  let said = kevin.fails(&["close", "asker"]);
+  assert!(said.contains("is waiting for an answer"), "{said}");
+  assert!(!kevin.log().contains("typing the wrap-up"));
+  assert!(!kevin.screen_of("asker").contains("Update your findings"));
 }
 
 #[test]
@@ -901,16 +1118,17 @@ fn token_counts_come_from_the_export_file() {
     usage()["model_calls"] == 3
   });
 
+  // Closing it asks for its findings to be brought up to date: one more turn.
   kevin.ok(&["close", "counter"]);
   kevin.wait_state("counter", State::Closed, SOON);
   wait_until("the export file to be removed", SOON, || !file.exists());
   // What the agent used stays known, and is in the log.
-  assert_eq!(usage()["model_calls"], 3);
+  assert_eq!(usage()["model_calls"], 4);
   let log = kevin.log();
   assert!(
     log.contains(
-      "agent counter used: model fake-model-1, 45000 input tokens (20000 from the cache), \
-       1200 output tokens, 0.060 ACUs, 3 model calls, 3 tool calls, effort high"
+      "agent counter used: model fake-model-1, 63000 input tokens (30000 from the cache), \
+       1600 output tokens, 0.080 ACUs, 4 model calls, 4 tool calls, effort high"
     ),
     "{log}"
   );
@@ -928,6 +1146,62 @@ fn without_export_arguments_there_are_no_token_counts() {
   assert!(telemetry["usage"].is_null(), "{telemetry}");
   assert!(telemetry["tokens"].is_null(), "{telemetry}");
   assert!(!kevin.home.join("usage").exists());
+  assert!(kevin.call(Op::Ping)["spent"].is_null());
+  assert!(!kevin.home.join("spent.jsonl").exists());
+}
+
+/// What the agents used is added up for the day: the ones that have ended
+/// and the ones still running. A manager started later knows it too.
+#[test]
+fn what_the_agents_used_is_added_up_and_kept() {
+  let mut kevin = Kevin::start_with(&[EXPORT_ON, ("status.sample_secs", "0.25")]);
+  let today = |kevin: &Kevin| kevin.call(Op::Ping)["spent"]["today"].clone();
+  let near =
+    |value: &serde_json::Value, want: f64| value.as_f64().is_some_and(|v| (v - want).abs() < 1e-9);
+  assert_eq!(today(&kevin)["agents"], 0);
+  assert!(today(&kevin)["acus"].is_null());
+
+  // One agent that ends, and one that is still running after its first turn.
+  kevin.spawn_agent("one", "work:0.2,finish");
+  kevin.wait_state("one", State::Closed, SOON);
+  kevin.spawn_agent("two", "work:0.2,silent:120");
+  wait_until("both agents in the day's total", SOON, || {
+    let sum = today(&kevin);
+    sum["agents"] == 2 && near(&sum["acus"], 0.06)
+  });
+  assert_eq!(today(&kevin)["tokens"], 29_300 + 13_900);
+  let month = kevin.call(Op::Ping)["spent"]["month"].clone();
+  assert_eq!(month, today(&kevin));
+
+  // The one that has ended is written down. The other is not yet.
+  let ledger = kevin.home.join("spent.jsonl");
+  let lines = || std::fs::read_to_string(&ledger).unwrap_or_default();
+  assert_eq!(lines().lines().count(), 1, "{}", lines());
+  assert!(lines().contains("\"agent\":\"one\""), "{}", lines());
+
+  // Stopping the manager ends the other agent, and writes its line.
+  kevin.signal(Signal::TERM);
+  kevin.wait_exit(SOON);
+  assert_eq!(lines().lines().count(), 2, "{}", lines());
+  assert!(
+    !lines().contains("Test task"),
+    "numbers and names only: {}",
+    lines()
+  );
+
+  // A manager started again in the same place adds the same lines up.
+  let mut second = kevin
+    .command(&["--headless"])
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .spawn()
+    .expect("start a second manager");
+  wait_until("the second manager to answer", SOON, || kevin.up());
+  let sum = today(&kevin);
+  kevin::manager::pty::signal_pid(second.id(), Signal::TERM);
+  let _ = second.wait();
+  assert_eq!(sum["agents"], 2, "{sum}");
+  assert!(near(&sum["acus"], 0.06), "{sum}");
 }
 
 #[test]

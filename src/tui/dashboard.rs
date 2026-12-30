@@ -8,9 +8,10 @@ use ratatui_core::style::{Modifier, Style};
 use crate::manager::findings::Item;
 use crate::manager::status::State;
 use crate::manager::telemetry::{Stats, TEN_MINUTES, columns};
+use crate::manager::usage::Spent;
 use crate::paths::clock_span;
 use crate::tui::canvas::Canvas;
-use crate::tui::text::{acus, bytes, clean, percent, rough_span, short_count, width, wrap};
+use crate::tui::text::{acus, bytes, clean, count, percent, rough_span, short_count, width, wrap};
 use crate::tui::theme::Theme;
 
 /// Under this width the Findings box is dropped.
@@ -88,6 +89,8 @@ pub struct View {
   pub notice: Option<String>,
   pub closing: bool,
   pub modal: Option<Modal>,
+  /// What the agents used today and this month. None when token counts are off.
+  pub spent: Option<Spent>,
 }
 
 /// Paints the whole dashboard into the buffer.
@@ -233,12 +236,12 @@ fn agents(c: &mut Canvas<'_>, view: &View, area: Rect) {
     }
     let state_style = Style::new().fg(theme.state(row.state));
     let time = clock_span(row.running_secs);
-    let state_x = c.put_right(
-      inner.right(),
-      y,
-      &format!("{}  {time:>7}", row.state.word()),
-      state_style,
-    );
+    // A done agent is still open at its prompt. One that has left says so.
+    let word = match row.state {
+      State::Closed => "closed",
+      state => state.word(),
+    };
+    let state_x = c.put_right(inner.right(), y, &format!("{word}  {time:>7}"), state_style);
     c.put_right(inner.right(), y, &format!("{time:>7}"), c.dim());
 
     let mut x = inner.x;
@@ -387,11 +390,325 @@ fn clean_lines(text: &str) -> String {
 }
 
 fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
-  let theme = c.theme;
   let inner = c.panel(area, "Telemetry");
-  let Some(d) = &view.detail else {
+  // With token counts on, the box is about what the agents used. Without
+  // them it shows what kevin can see by itself: how much the agent prints.
+  match &view.detail {
+    Some(d) if d.stats.usage_on => used(c, view, Some(d), inner),
+    Some(d) => output_rate(c, d, inner),
+    // The totals are worth showing with no agent in the list too.
+    None if view.spent.is_some() => used(c, view, None, inner),
+    None => {}
+  }
+}
+
+/// CPU and memory for the last line: the current value of a running agent,
+/// the peak of one that has ended.
+fn process_numbers(d: &Detail) -> (String, String) {
+  let cpu = match (d.alive, d.stats.cpu) {
+    (true, Some(cpu)) => percent(cpu),
+    (false, _) if d.stats.samples > 0 => format!("peak {}", percent(d.stats.cpu_peak)),
+    _ => "–".to_string(),
+  };
+  let mem = match (d.alive, d.stats.rss) {
+    (true, Some(rss)) => bytes(rss),
+    (false, _) if d.stats.samples > 0 => format!("peak {}", bytes(d.stats.rss_peak)),
+    _ => "–".to_string(),
+  };
+  (cpu, mem)
+}
+
+/// The last line of the Telemetry box: plain numbers, and the hint for the
+/// full view when there is room for it.
+///
+/// `spare` are the items that go before the hint does, the first one
+/// first. `needed` go only when the line is too narrow even without the hint.
+fn thin_line(
+  c: &mut Canvas<'_>,
+  inner: Rect,
+  mut items: Vec<(&str, String)>,
+  spare: &[&str],
+  needed: &[&str],
+) {
+  let y = inner.y + 3;
+  let room = inner.width as usize;
+  let width_of = |items: &[(&str, String)]| -> usize {
+    let texts = items
+      .iter()
+      .map(|(label, value)| width(label) + 1 + width(value));
+    texts.sum::<usize>() + 3 * items.len().saturating_sub(1)
+  };
+  // The hint is also in the key hints below.
+  let hint = "full telemetry";
+  let hint_room = 4 + width(hint) + 2;
+  for label in spare {
+    if width_of(&items) + hint_room <= room {
+      break;
+    }
+    items.retain(|(name, _)| name != label);
+  }
+  let with_hint = width_of(&items) + hint_room <= room;
+  if !with_hint {
+    for label in needed {
+      if width_of(&items) <= room {
+        break;
+      }
+      items.retain(|(name, _)| name != label);
+    }
+  }
+  let limit = if with_hint {
+    inner.right() - (width(hint) as u16 + 4)
+  } else {
+    inner.right()
+  };
+  let mut at = inner.x;
+  for (i, (label, value)) in items.iter().enumerate() {
+    if i > 0 {
+      at += c.put(at, y, " · ", limit.saturating_sub(at), c.dim());
+    }
+    at += c.put(at, y, label, limit.saturating_sub(at), c.dim()) + 1;
+    at += c.put(at, y, value, limit.saturating_sub(at), c.text());
+  }
+  if with_hint {
+    let right = c.put_right(inner.right(), y, hint, c.text());
+    c.put_right(right.saturating_sub(1), y, "t", c.key());
+  }
+}
+
+/// One column of the Telemetry box: a label, a large number, and a line
+/// under it.
+struct Group {
+  label: &'static str,
+  value: String,
+  value_style: Style,
+  /// What can stand under the number, the longest text first.
+  under: Vec<String>,
+  under_style: Style,
+}
+
+impl Group {
+  fn under_at(&self, choice: usize) -> &str {
+    self.under.get(choice).map_or("", String::as_str)
+  }
+
+  fn width_with(&self, choice: usize) -> usize {
+    width(self.label)
+      .max(width(&self.value))
+      .max(width(self.under_at(choice)))
+  }
+
+  /// The choice that takes the least room.
+  fn shortest(&self) -> usize {
+    self.under.len().saturating_sub(1)
+  }
+}
+
+/// A cost and the tokens it was for: "1.82 ACUs" and "for 2.4M tokens".
+/// Without a cost figure the tokens are the number.
+fn cost(acu: Option<f64>, tokens: u64) -> (String, String) {
+  match acu {
+    Some(acu) => (
+      format!("{} ACUs", acus(acu)),
+      format!("for {} tokens", short_count(tokens)),
+    ),
+    None => (format!("{} tokens", short_count(tokens)), String::new()),
+  }
+}
+
+/// The groups about the selected agent: when it last printed, how long it
+/// has waited, and what it used.
+fn agent_groups(c: &Canvas<'_>, d: &Detail) -> Vec<Group> {
+  let warn = Style::new().fg(c.theme.warn);
+  let mut groups = Vec::new();
+  let (value, under) = match (d.alive, d.state) {
+    (false, _) => ("ended".to_string(), Vec::new()),
+    (true, State::Quiet) => (
+      format!("{} ago", clock_span(d.last_output_secs)),
+      vec![
+        "◌ screen is not changing".to_string(),
+        "◌ no change".to_string(),
+      ],
+    ),
+    (true, _) => (
+      format!("{} ago", clock_span(d.last_output_secs)),
+      Vec::new(),
+    ),
+  };
+  groups.push(Group {
+    label: "last output",
+    value,
+    value_style: c.bright(),
+    under,
+    under_style: c.dim(),
+  });
+  if let Some(waiting) = d.waiting_secs {
+    groups.push(Group {
+      label: "waiting on you",
+      value: clock_span(waiting),
+      value_style: warn.add_modifier(Modifier::BOLD),
+      under: vec!["▲ needs an answer".to_string()],
+      under_style: warn,
+    });
+  }
+  groups.push(match &d.stats.usage {
+    Some(usage) => {
+      let (value, tokens) = cost(usage.acus, usage.tokens());
+      let cached = usage.cached_percent().map(|p| format!("{p}% cached"));
+      let under = match (tokens.is_empty(), cached) {
+        (false, Some(cached)) => vec![format!("{tokens} · {cached}"), tokens],
+        (false, None) => vec![tokens],
+        (true, Some(cached)) => vec![cached],
+        (true, None) => Vec::new(),
+      };
+      Group {
+        label: "this agent",
+        value,
+        value_style: c.bright(),
+        under,
+        under_style: c.text(),
+      }
+    }
+    // The agent CLI writes its file when a turn is over.
+    None => Group {
+      label: "this agent",
+      value: "not available yet".to_string(),
+      value_style: c.text(),
+      under: vec!["after its first turn".to_string()],
+      under_style: c.dim(),
+    },
+  });
+  groups
+}
+
+/// The Telemetry box with token counts on: what the selected agent used,
+/// and what all agents used today and this month.
+fn used(c: &mut Canvas<'_>, view: &View, d: Option<&Detail>, inner: Rect) {
+  let mut groups = d.map_or(Vec::new(), |d| agent_groups(c, d));
+  // The agent's own figures are the last of its groups.
+  let agent_at = groups.len().saturating_sub(1);
+  let today_at = groups.len();
+  let mut today = None;
+  if let Some(spent) = &view.spent {
+    for (label, sum) in [
+      ("all agents today", spent.today),
+      ("this month", spent.month),
+    ] {
+      let agents = match sum.agents {
+        1 => "1 agent".to_string(),
+        n => format!("{n} agents"),
+      };
+      let (value, tokens) = match sum.agents {
+        0 => ("–".to_string(), String::new()),
+        _ => cost(sum.acus, sum.tokens),
+      };
+      let under = match tokens.is_empty() {
+        false => vec![format!("{tokens} · {agents}"), tokens, agents],
+        true => vec![agents],
+      };
+      if today.is_none() && sum.agents > 0 {
+        today = Some(value.clone());
+      }
+      groups.push(Group {
+        label,
+        value,
+        value_style: c.bright(),
+        under,
+        under_style: c.text(),
+      });
+    }
+  }
+
+  // As many groups as fit with their shortest lines, from the left.
+  const GAP: usize = 3;
+  let room = inner.width as usize;
+  let mut shown = 0;
+  let mut taken = 0;
+  for group in &groups {
+    let more = group.width_with(group.shortest()) + if shown > 0 { GAP } else { 0 };
+    if taken + more > room {
+      break;
+    }
+    taken += more;
+    shown += 1;
+  }
+  // Then the lines under the numbers grow, one step for every group in
+  // turn, for as long as there is room.
+  let mut choices: Vec<usize> = groups.iter().map(Group::shortest).collect();
+  let mut grew = true;
+  while grew {
+    grew = false;
+    for (group, choice) in groups.iter().zip(&mut choices).take(shown) {
+      if *choice == 0 {
+        continue;
+      }
+      let grown = taken - group.width_with(*choice) + group.width_with(*choice - 1);
+      if grown <= room {
+        taken = grown;
+        *choice -= 1;
+        grew = true;
+      }
+    }
+  }
+  // Room left over widens the gaps, up to twice.
+  let gaps = shown.saturating_sub(1).max(1);
+  let gap = (GAP + (room - taken) / gaps).min(GAP * 2);
+  let mut x = inner.x;
+  for (group, choice) in groups.iter().zip(&choices).take(shown) {
+    let width = group.width_with(*choice) as u16;
+    c.put(x, inner.y, group.label, width, c.dim());
+    c.put(x, inner.y + 1, &group.value, width, group.value_style);
+    c.put(
+      x,
+      inner.y + 2,
+      group.under_at(*choice),
+      width,
+      group.under_style,
+    );
+    x += width + gap as u16;
+  }
+
+  // What had no room above is on the last line, as plain numbers.
+  let Some(d) = d else {
     return;
   };
+  let usage = d.stats.usage.as_ref();
+  let (cpu, mem) = process_numbers(d);
+  let rate = d.stats.rate_now.round() as u64;
+  let mut items = Vec::new();
+  if shown <= agent_at
+    && let Some(usage) = usage
+  {
+    items.push(("agent", cost(usage.acus, usage.tokens()).0));
+  }
+  if shown <= today_at
+    && let Some(today) = today
+  {
+    items.push(("today", today));
+  }
+  items.push(("cpu", cpu));
+  items.push(("mem", mem));
+  items.push(("output", format!("{rate} lines/min")));
+  if let Some(model) = usage.and_then(|u| u.model.as_deref()) {
+    items.push(("model", clean(model)));
+  }
+  if let Some(effort) = usage.and_then(|u| u.effort.as_deref()) {
+    items.push(("effort", clean(effort)));
+  }
+  if let Some(usage) = usage {
+    items.push(("model calls", count(usage.model_calls)));
+  }
+  thin_line(
+    c,
+    inner,
+    items,
+    &["model calls", "effort", "output"],
+    &["cpu", "mem", "model"],
+  );
+}
+
+/// The Telemetry box without token counts: how much the agent prints.
+fn output_rate(c: &mut Canvas<'_>, d: &Detail, inner: Rect) {
+  let theme = c.theme;
   // C10: a terminal has one font size, so the large numbers are bold and
   // bright, on a row of their own.
   let column: u16 = if inner.width >= 80 { 22 } else { 18 };
@@ -470,68 +787,13 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
     c.bars(Rect::new(x, inner.y + 1, room, 2), &bars, top, theme.title);
   }
 
-  // One thin line of plain numbers.
-  let y = inner.y + 3;
-  let cpu = match (d.alive, d.stats.cpu) {
-    (true, Some(cpu)) => percent(cpu),
-    (false, _) if d.stats.samples > 0 => format!("peak {}", percent(d.stats.cpu_peak)),
-    _ => "–".to_string(),
-  };
-  let mem = match (d.alive, d.stats.rss) {
-    (true, Some(rss)) => bytes(rss),
-    (false, _) if d.stats.samples > 0 => format!("peak {}", bytes(d.stats.rss_peak)),
-    _ => "–".to_string(),
-  };
-  // Tokens come from the agent CLI's export file, when it writes one.
-  let usage = d.stats.usage.as_ref();
-  let tokens = match (usage, d.stats.usage_on) {
-    (Some(usage), _) => short_count(usage.tokens()),
-    (None, true) => "not available yet".to_string(),
-    (None, false) => "not set up".to_string(),
-  };
-  let mut items = vec![("cpu", cpu), ("mem", mem), ("tokens", tokens)];
-  if let Some(cost) = usage.and_then(|u| u.acus) {
-    items.push(("acus", acus(cost)));
-  }
-  if let Some(model) = usage.and_then(|u| u.model.as_deref()) {
-    items.push(("model", clean(model)));
-  }
-  let room_for = |items: &[(&str, String)]| -> usize {
-    let texts = items
-      .iter()
-      .map(|(label, value)| width(label) + 1 + width(value));
-    texts.sum::<usize>() + 3 * (items.len() - 1)
-  };
-  // What the agent used matters more than its process. When the line is
-  // too narrow for everything, those figures go first.
-  for label in ["cpu", "mem"] {
-    if room_for(&items) <= inner.width as usize {
-      break;
-    }
-    items.retain(|(name, _)| *name != label);
-  }
-  let needed = room_for(&items);
-  // The hint is also in the key hints below, so it goes first when the
-  // box is narrow.
-  let hint = "full telemetry";
-  let with_hint = needed + 4 + width(hint) + 2 <= inner.width as usize;
-  let limit = if with_hint {
-    inner.right() - (width(hint) as u16 + 4)
-  } else {
-    inner.right()
-  };
-  let mut at = inner.x;
-  for (i, (label, value)) in items.iter().enumerate() {
-    if i > 0 {
-      at += c.put(at, y, " · ", limit.saturating_sub(at), c.dim());
-    }
-    at += c.put(at, y, label, limit.saturating_sub(at), c.dim()) + 1;
-    at += c.put(at, y, value, limit.saturating_sub(at), c.text());
-  }
-  if with_hint {
-    let right = c.put_right(inner.right(), y, hint, c.text());
-    c.put_right(right.saturating_sub(1), y, "t", c.key());
-  }
+  let (cpu, mem) = process_numbers(d);
+  let items = vec![
+    ("cpu", cpu),
+    ("mem", mem),
+    ("tokens", "not set up".to_string()),
+  ];
+  thin_line(c, inner, items, &[], &["cpu", "mem"]);
 }
 
 fn last_output(c: &mut Canvas<'_>, view: &View, area: Rect) {

@@ -9,7 +9,7 @@
 │ ◌ 3 doc-survey                         quiet     1:05 ││ started 16:01                                    pid 47001                                          │
 │     Survey the Qt model/view notes for gaps           ││ cwd ~/notes                                      claims none                                        │
 │                                                       │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
-│ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
+│ ✓ 4 build-flags                       closed     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
 │     Compare build flags across targets                ││ last output                                 output rate, last 10 min      0 lines/min now · peak 30 │
 │                                                       ││ ended                                                                                            █  │
 │ ✗ 5 test-triage                       exited     9:20 ││                                                                                                 ▆█▃ │

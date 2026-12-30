@@ -10,7 +10,14 @@
 //!
 //! The files are read on a thread of their own. A long conversation makes a
 //! large file, and the main loop must not wait for it.
+//!
+//! When an agent has ended, what it used goes into a ledger as one line of
+//! numbers. The totals for the day and the month are added up from that
+//! file, so they are still there after kevin has been started again.
 
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
@@ -52,6 +59,11 @@ impl Usage {
   /// Tokens in and out together.
   pub fn tokens(&self) -> u64 {
     self.prompt_tokens + self.completion_tokens
+  }
+
+  /// True when the model was never called.
+  pub fn is_empty(&self) -> bool {
+    self.model_calls == 0 && self.tokens() == 0
   }
 
   /// How much of the input came from the cache, in percent.
@@ -205,6 +217,120 @@ pub fn parse(bytes: &[u8]) -> Result<Usage, String> {
   Ok(usage)
 }
 
+/// What a number of agents used, added up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Sum {
+  /// None when none of them had a cost figure.
+  pub acus: Option<f64>,
+  pub tokens: u64,
+  pub agents: u64,
+}
+
+impl Sum {
+  fn add(&mut self, acus: Option<f64>, tokens: u64) {
+    if let Some(acus) = acus {
+      self.acus = Some(self.acus.unwrap_or(0.0) + acus);
+    }
+    self.tokens += tokens;
+    self.agents += 1;
+  }
+}
+
+/// What kevin's agents used today and in this month.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Spent {
+  /// The day `today` is for, as `YYYY-MM-DD`.
+  pub day: String,
+  pub today: Sum,
+  pub month: Sum,
+}
+
+/// The `YYYY-MM` of a day.
+fn month_of(day: &str) -> &str {
+  day.get(..7).unwrap_or(day)
+}
+
+impl Spent {
+  /// Adds up the ledger's lines for a day and for its month. A ledger that
+  /// is not there yet is an empty one.
+  pub fn load(ledger: &Path, day: &str) -> Spent {
+    let mut spent = Spent {
+      day: day.to_string(),
+      ..Spent::default()
+    };
+    let text = std::fs::read_to_string(ledger).unwrap_or_default();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+      let Ok(record) = serde_json::from_str::<Record>(line) else {
+        continue;
+      };
+      let tokens = record.input_tokens + record.output_tokens;
+      if record.day == day {
+        spent.today.add(record.acus, tokens);
+      }
+      if month_of(&record.day) == month_of(day) {
+        spent.month.add(record.acus, tokens);
+      }
+    }
+    spent
+  }
+
+  /// Counts one more agent in.
+  pub fn add(&mut self, usage: &Usage) {
+    self.today.add(usage.acus, usage.tokens());
+    self.month.add(usage.acus, usage.tokens());
+  }
+
+  /// A new day starts at nothing, and so does a new month.
+  pub fn roll(&mut self, day: &str) {
+    if self.day == day {
+      return;
+    }
+    if month_of(&self.day) != month_of(day) {
+      self.month = Sum::default();
+    }
+    self.today = Sum::default();
+    self.day = day.to_string();
+  }
+}
+
+/// One line of the ledger: what an agent that has ended used. Numbers and
+/// names only.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Record {
+  day: String,
+  agent: String,
+  model: Option<String>,
+  acus: Option<f64>,
+  input_tokens: u64,
+  cached_tokens: u64,
+  output_tokens: u64,
+  model_calls: u64,
+}
+
+/// Adds an agent's line to the ledger.
+fn record(ledger: &Path, day: &str, agent: &str, usage: &Usage) -> std::io::Result<()> {
+  let record = Record {
+    day: day.to_string(),
+    agent: agent.to_string(),
+    model: usage.model.clone(),
+    acus: usage.acus,
+    input_tokens: usage.prompt_tokens,
+    cached_tokens: usage.cached_tokens,
+    output_tokens: usage.completion_tokens,
+    model_calls: usage.model_calls,
+  };
+  let mut line = serde_json::to_string(&record)?;
+  line.push('\n');
+  let mut file = OpenOptions::new()
+    .append(true)
+    .create(true)
+    .mode(0o600)
+    .open(ledger)?;
+  // One write, so that two managers never mix their lines.
+  file.write_all(line.as_bytes())
+}
+
 /// One agent's export file.
 #[derive(Debug, Clone)]
 pub struct Watch {
@@ -276,17 +402,32 @@ impl Entry {
     }
   }
 
-  /// The last read of an agent that has ended.
-  fn finish(mut self, events: &Sender<Event>, keep_file: bool) {
+  /// The last read of an agent that has ended. What it used goes into the
+  /// ledger.
+  fn finish(mut self, events: &Sender<Event>, files: &Files) {
     self.read(true);
     if let Some(usage) = self.latest {
       log::info!("agent {} used: {}", self.watch.name, usage.summary());
-      let _ = events.send(Event::Usage(self.watch.id, usage));
+      if let Some(ledger) = files.ledger.as_deref().filter(|_| !usage.is_empty())
+        && let Err(e) = record(ledger, &crate::paths::today(), &self.watch.name, &usage)
+      {
+        log::warn!("cannot write to {}: {e}", ledger.display());
+      }
+      let _ = events.send(Event::Usage(self.watch.id, usage, true));
     }
-    if !keep_file {
+    if !files.keep {
       let _ = std::fs::remove_file(&self.watch.file);
     }
   }
+}
+
+/// What the thread does with files.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+  /// Keep each export file after its agent has ended.
+  pub keep: bool,
+  /// Where the line of an agent that has ended goes. None: nowhere.
+  pub ledger: Option<PathBuf>,
 }
 
 /// The thread that reads the export files.
@@ -298,7 +439,7 @@ pub struct Reader {
 impl Reader {
   /// Starts the thread. The files are looked at every `every`, and read
   /// when they have changed.
-  pub fn start(events: Sender<Event>, every: Duration, keep_files: bool) -> Reader {
+  pub fn start(events: Sender<Event>, every: Duration, files: Files) -> Reader {
     let (messages, inbox) = mpsc::channel::<Message>();
     let thread = std::thread::spawn(move || {
       let mut entries: Vec<Entry> = Vec::new();
@@ -324,7 +465,7 @@ impl Reader {
           }
           Ok(Message::Finish(id)) => {
             if let Some(at) = entries.iter().position(|e| e.watch.id == id) {
-              entries.remove(at).finish(&events, keep_files);
+              entries.remove(at).finish(&events, &files);
             }
           }
           Err(RecvTimeoutError::Timeout) => {
@@ -333,14 +474,14 @@ impl Reader {
               if entry.read(false)
                 && let Some(usage) = &entry.latest
               {
-                let _ = events.send(Event::Usage(entry.watch.id, usage.clone()));
+                let _ = events.send(Event::Usage(entry.watch.id, usage.clone(), false));
               }
             }
           }
           // The manager is stopping. Whatever is still watched has ended with it.
           Err(RecvTimeoutError::Disconnected) => {
             for entry in entries {
-              entry.finish(&events, keep_files);
+              entry.finish(&events, &files);
             }
             return;
           }
@@ -529,15 +670,20 @@ mod tests {
     let dir = std::env::temp_dir().join(format!("kevin-usage-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("one.json");
+    let ledger = dir.join("spent.jsonl");
+    let files = Files {
+      keep: false,
+      ledger: Some(ledger.clone()),
+    };
     let (events, inbox) = mpsc::channel();
-    let reader = Reader::start(events, Duration::from_millis(20), false);
+    let reader = Reader::start(events, Duration::from_millis(20), files);
     reader.watch(Watch {
       id: 7,
       name: "one".to_string(),
       file: file.clone(),
     });
     let next = |inbox: &mpsc::Receiver<Event>| match inbox.recv_timeout(Duration::from_secs(10)) {
-      Ok(Event::Usage(id, usage)) => (id, usage),
+      Ok(Event::Usage(id, usage, last)) => (id, usage, last),
       _ => panic!("no usage arrived"),
     };
 
@@ -546,8 +692,9 @@ mod tests {
     std::thread::sleep(Duration::from_millis(80));
     assert!(inbox.try_recv().is_err());
     std::fs::write(&file, SAMPLE).unwrap();
-    let (id, usage) = next(&inbox);
-    assert_eq!((id, usage.prompt_tokens), (7, 26000));
+    let (id, usage, last) = next(&inbox);
+    assert_eq!((id, usage.prompt_tokens, last), (7, 26000, false));
+    assert!(!ledger.exists(), "nothing is written down while it runs");
 
     // The same figures again are not sent again.
     std::fs::write(&file, format!("{SAMPLE}\n")).unwrap();
@@ -556,10 +703,82 @@ mod tests {
 
     // The end: the last figures once more, and the file is gone.
     reader.finish(7);
-    let (id, usage) = next(&inbox);
-    assert_eq!((id, usage.completion_tokens), (7, 1000));
+    let (id, usage, last) = next(&inbox);
+    assert_eq!((id, usage.completion_tokens, last), (7, 1000, true));
     drop(reader);
     assert!(!file.exists());
+
+    // Its line is in the ledger, and counts for today and this month.
+    let today = crate::paths::today();
+    let spent = Spent::load(&ledger, &today);
+    let sum = Sum {
+      acus: usage.acus,
+      tokens: 27000,
+      agents: 1,
+    };
+    assert_eq!((spent.today, spent.month), (sum, sum));
+    let line = std::fs::read_to_string(&ledger).unwrap();
+    assert!(
+      line.contains("\"agent\":\"one\"") && line.ends_with('\n'),
+      "{line}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn the_ledger_is_added_up_by_day_and_month() {
+    let dir = std::env::temp_dir().join(format!("kevin-ledger-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ledger = dir.join("spent.jsonl");
+    assert_eq!(
+      Spent::load(&ledger, "2026-12-29").today,
+      Sum::default(),
+      "no ledger yet"
+    );
+
+    let used = |acus: Option<f64>, input: u64| Usage {
+      acus,
+      prompt_tokens: input,
+      completion_tokens: 100,
+      model_calls: 1,
+      ..Usage::default()
+    };
+    record(&ledger, "2026-11-30", "old", &used(Some(9.0), 900)).unwrap();
+    record(&ledger, "2026-12-01", "first", &used(Some(1.5), 1900)).unwrap();
+    record(&ledger, "2026-12-29", "a", &used(Some(0.25), 400)).unwrap();
+    record(&ledger, "2026-12-29", "b", &used(None, 900)).unwrap();
+    // A line that is not a record is passed over.
+    let mut text = std::fs::read_to_string(&ledger).unwrap();
+    text.push_str("not json\n\n");
+    std::fs::write(&ledger, text).unwrap();
+
+    let mut spent = Spent::load(&ledger, "2026-12-29");
+    let today = Sum {
+      acus: Some(0.25),
+      tokens: 1500,
+      agents: 2,
+    };
+    let month = Sum {
+      acus: Some(1.75),
+      tokens: 3500,
+      agents: 3,
+    };
+    assert_eq!((spent.today, spent.month), (today, month));
+
+    // The next day starts at nothing. The month goes on.
+    spent.roll("2026-12-30");
+    assert_eq!((spent.today, spent.month), (Sum::default(), month));
+    spent.add(&used(Some(1.0), 0));
+    assert_eq!(spent.today.acus, Some(1.0));
+    assert_eq!(spent.month.acus, Some(2.75));
+    // So does the next month.
+    spent.roll("2027-01-01");
+    assert_eq!((spent.today, spent.month), (Sum::default(), Sum::default()));
+    assert_eq!(spent.day, "2027-01-01");
+
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&ledger).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
     let _ = std::fs::remove_dir_all(&dir);
   }
 
@@ -571,14 +790,15 @@ mod tests {
     for (file, keep) in [(&kept, true), (&removed, false)] {
       std::fs::write(file, SAMPLE).unwrap();
       let (events, inbox) = mpsc::channel();
-      let reader = Reader::start(events, Duration::from_secs(3600), keep);
+      let files = Files { keep, ledger: None };
+      let reader = Reader::start(events, Duration::from_secs(3600), files);
       reader.watch(Watch {
         id: 1,
         name: "one".to_string(),
         file: file.clone(),
       });
       drop(reader);
-      assert!(matches!(inbox.try_recv(), Ok(Event::Usage(1, _))));
+      assert!(matches!(inbox.try_recv(), Ok(Event::Usage(1, _, true))));
     }
     assert!(kept.exists());
     assert!(!removed.exists());

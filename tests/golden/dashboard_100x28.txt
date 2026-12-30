@@ -9,9 +9,9 @@
 │ ◌ 3 doc-survey          quiet     1:05 │╰────────────────────────────────────────────────────────╯
 │     Survey the Qt model/view notes fo… │╭ Telemetry ─────────────────────────────────────────────╮
 │                                        ││ last output       waiting on you           0 lines/min │
-│ ✓ 4 build-flags          done     7:31 ││ 3:10 ago          3:10              ▃▆▆▇▇█▅█▆▆▆▇▂      │
+│ ✓ 4 build-flags        closed     7:31 ││ 3:10 ago          3:10              ▃▆▆▇▇█▅█▆▆▆▇▂      │
 │     Compare build flags across targets ││                   ▲ needs an answer █████████████▁▁▁▁▁ │
-│                                        ││ cpu 3% · mem 212 MB · tokens not available yet         │
+│                                        ││ cpu 3% · mem 212 MB · tokens not set up                │
 │ ✗ 5 test-triage        exited     9:20 │╰────────────────────────────────────────────────────────╯
 │     Triage the failing unit tests      │╭ Last output ───────────────────────────────────────────╮
 │                                        ││ Read  src/telemetry/uart_task.c                        │

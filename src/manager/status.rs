@@ -151,8 +151,23 @@ impl Tracker {
 
   /// Time passed. `waiting` says whether the screen matches a waiting
   /// pattern. It is only asked when the answer matters.
-  pub fn on_tick(&mut self, now: Duration, timing: Timing, waiting: impl FnOnce() -> bool) {
-    if !matches!(self.state, State::Working | State::Quiet) {
+  ///
+  /// `more_work` is true for a done agent that was given more work. It can
+  /// stop at a question like any other, and is done again once the screen
+  /// moves on.
+  pub fn on_tick(
+    &mut self,
+    now: Duration,
+    timing: Timing,
+    more_work: bool,
+    waiting: impl FnOnce() -> bool,
+  ) {
+    let watched = match self.state {
+      State::Working | State::Quiet => true,
+      State::Done => more_work,
+      _ => false,
+    };
+    if !watched {
       return;
     }
     let still = now.saturating_sub(self.last_change);
@@ -266,7 +281,7 @@ mod tests {
   fn starts_working_on_first_output() {
     let mut t = Tracker::new(s(0));
     assert_eq!(t.state(), State::Starting);
-    t.on_tick(s(60), TIMING, || true);
+    t.on_tick(s(60), TIMING, false, || true);
     assert_eq!(
       t.state(),
       State::Starting,
@@ -281,9 +296,9 @@ mod tests {
   fn goes_quiet_and_comes_back() {
     let mut t = Tracker::new(s(0));
     t.on_output(s(1));
-    t.on_tick(s(20), TIMING, || false);
+    t.on_tick(s(20), TIMING, false, || false);
     assert_eq!(t.state(), State::Working);
-    t.on_tick(s(21), TIMING, || false);
+    t.on_tick(s(21), TIMING, false, || false);
     assert_eq!(t.state(), State::Quiet);
     t.on_screen_change(s(30));
     assert_eq!(t.state(), State::Working);
@@ -296,11 +311,11 @@ mod tests {
     t.on_output(s(1));
     t.on_screen_change(s(10));
     // Not yet: the screen has only been still for two seconds.
-    t.on_tick(s(12), TIMING, || {
+    t.on_tick(s(12), TIMING, false, || {
       panic!("patterns must not be tried this early")
     });
     assert_eq!(t.state(), State::Working);
-    t.on_tick(s(13), TIMING, || true);
+    t.on_tick(s(13), TIMING, false, || true);
     assert_eq!(t.state(), State::NeedsInput);
     assert_eq!(
       t.waiting_since(),
@@ -317,14 +332,14 @@ mod tests {
   fn quiet_becomes_needs_input_when_a_pattern_matches() {
     let mut t = Tracker::new(s(0));
     t.on_output(s(1));
-    t.on_tick(s(30), TIMING, || false);
+    t.on_tick(s(30), TIMING, false, || false);
     assert_eq!(t.state(), State::Quiet);
-    t.on_tick(s(31), TIMING, || true);
+    t.on_tick(s(31), TIMING, false, || true);
     assert_eq!(t.state(), State::NeedsInput);
     // Quiet without a pattern stays quiet: silence is not a claim of waiting.
     let mut t = Tracker::new(s(0));
     t.on_output(s(1));
-    t.on_tick(s(500), TIMING, || false);
+    t.on_tick(s(500), TIMING, false, || false);
     assert_eq!(t.state(), State::Quiet);
   }
 
@@ -332,17 +347,42 @@ mod tests {
   fn findings_arriving_while_waiting() {
     let mut t = Tracker::new(s(0));
     t.on_output(s(1));
-    t.on_tick(s(10), TIMING, || true);
+    t.on_tick(s(10), TIMING, false, || true);
     assert_eq!(t.state(), State::NeedsInput);
     t.on_findings();
     assert_eq!(t.state(), State::Done);
     assert_eq!(t.waiting_since(), None);
     // Output after done does not undo it.
     t.on_screen_change(s(11));
-    t.on_tick(s(100), TIMING, || true);
+    t.on_tick(s(100), TIMING, false, || true);
     assert_eq!(t.state(), State::Done);
     t.on_exit(true);
     assert_eq!(t.state(), State::Closed);
+  }
+
+  #[test]
+  fn a_done_agent_given_more_work_can_stop_at_a_question() {
+    let mut t = Tracker::new(s(0));
+    t.on_output(s(1));
+    t.on_findings();
+    // Nobody typed into it: a prompt that looks like a question is left alone.
+    t.on_tick(s(60), TIMING, false, || true);
+    assert_eq!(t.state(), State::Done);
+
+    t.on_screen_change(s(70));
+    t.on_tick(s(71), TIMING, true, || true);
+    assert_eq!(t.state(), State::Done, "the screen has only just changed");
+    t.on_tick(s(80), TIMING, true, || false);
+    assert_eq!(t.state(), State::Done, "still, but not at a question");
+    t.on_tick(s(81), TIMING, true, || true);
+    assert_eq!(t.state(), State::NeedsInput);
+    assert_eq!(t.waiting_since(), Some(s(70)));
+
+    // The answer moves the screen on. Its findings are still there.
+    t.on_screen_change(s(90));
+    assert_eq!(t.state(), State::Working);
+    t.on_findings();
+    assert_eq!(t.state(), State::Done);
   }
 
   #[test]
@@ -353,11 +393,11 @@ mod tests {
         t.on_output(s(1));
       }
       if prepare == 2 {
-        t.on_tick(s(30), TIMING, || false);
+        t.on_tick(s(30), TIMING, false, || false);
         assert_eq!(t.state(), State::Quiet);
       }
       if prepare == 3 {
-        t.on_tick(s(30), TIMING, || true);
+        t.on_tick(s(30), TIMING, false, || true);
         assert_eq!(t.state(), State::NeedsInput);
       }
       t.on_exit(false);

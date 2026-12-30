@@ -24,6 +24,8 @@ const TEST_CONFIG: &[(&str, &str)] = &[
   ("status.waiting_after_secs", "0.3"),
   ("status.waiting_patterns", "['\\? waiting for input']"),
   ("status.done_grace_secs", "0.3"),
+  // Most tests want an agent gone as soon as it has its findings.
+  ("close.auto_close", "true"),
   ("close.exit_timeout_secs", "1.0"),
   ("close.term_timeout_secs", "1.0"),
 ];

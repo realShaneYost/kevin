@@ -9,11 +9,11 @@
 │ ◌ 3 doc-survey                         quiet     1:05 ││ started 17:54                                    pid 48213                                          │
 │     Survey the Qt model/view notes for gaps           ││ cwd ~/notes                                      claims projects/telemetry/uart.md                  │
 │                                                       │╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
-│ ✓ 4 build-flags                         done     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
-│     Compare build flags across targets                ││ last output           waiting on you        output rate, last 10 min      0 lines/min now · peak 41 │
-│                                                       ││ 3:10 ago              3:10                   ▁▃▆ ▁▄▆ ▁▇ ▂▄▇ ▂▅█ ▃█ ▃▆ ▁▃▆ ▁▄▆▁▄▇ ▂                  │
-│ ✗ 5 test-triage                       exited     9:20 ││                       ▲ needs an answer     ▆███▆███▇██▇███▇█████████▆███▆██████▇█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ │
-│     Triage the failing unit tests                     ││ cpu 3% · mem 212 MB · tokens 2.4M · acus 1.82 · model atlas-2                      t full telemetry │
+│ ✓ 4 build-flags                       closed     7:31 │╭ Telemetry ──────────────────────────────────────────────────────────────────────────────────────────╮
+│     Compare build flags across targets                ││ last output   waiting on you      this agent                     all agents today   this month      │
+│                                                       ││ 3:10 ago      3:10                1.82 ACUs                      14.2 ACUs          212 ACUs        │
+│ ✗ 5 test-triage                       exited     9:20 ││               ▲ needs an answer   for 2.4M tokens · 88% cached   for 31.0M tokens   for 1.2B tokens │
+│     Triage the failing unit tests                     ││ cpu 3% · mem 212 MB · output 0 lines/min · model atlas-2 · effort high             t full telemetry │
 ╰───────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ Findings ─────────────────────────────────────────────╮╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
 │ ~/notes/agents/findings/                              ││ Read  src/telemetry/uart_task.c                                                                     │

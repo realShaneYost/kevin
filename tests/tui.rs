@@ -600,6 +600,46 @@ fn the_newest_agent_is_on_top() {
   world.assert_nothing_left(manager_pid, Duration::from_secs(2));
 }
 
+/// A done agent stays open. More work typed into it is remarked on, quitting
+/// warns about it, and `x` has the agent update its findings before it goes.
+#[test]
+fn closing_a_done_agent_that_was_given_more_work() {
+  let world = World::new(&[("close.auto_close", "false")]);
+  let mut term = start(&world, 45, 160);
+  world.ok(&["spawn", "--name", "more", "script: work:0.2,finish"]);
+  term.wait_for_text("✓ 1 more", SOON);
+  term.wait_for_text("more   ✓ done", SOON);
+
+  term.type_text("\r");
+  term.wait_for_text("ctrl-] dashboard  │  more", SOON);
+  term.type_text("also check the HAL default\r");
+  term.wait_for_text("you: also check the HAL default", SOON);
+  term.type_text(DETACH);
+  term.wait_for_text("Agents (1)", SOON);
+  term.wait_for_text("✓ done · more work since its findings", SOON);
+
+  // Quitting would close it without that update, and says so.
+  term.type_text("q");
+  term.wait_for_text("1 got more work after the findings", SOON);
+  term.wait_for_text("Closing them with x does.", SOON);
+  term.type_text("n");
+
+  term.type_text("x");
+  term.wait_for_text("Asked more to update its findings.", SOON);
+  wait_until("the agent to close by itself", SOON, || {
+    world.agent("more").state == State::Closed
+  });
+  let file = format!("findings/{}-more.md", kevin::paths::today());
+  let findings = std::fs::read_to_string(world.vault.join(file)).expect("the findings file");
+  assert!(
+    findings.contains("## After the findings\n- also check the HAL default"),
+    "{findings}"
+  );
+  term.wait_for_text("more   ✓ done ", SOON);
+  term.type_text("q");
+  assert_eq!(term.wait_exit(SOON).code(), Some(0));
+}
+
 /// Token counts from the agent's export file reach the dashboard and the
 /// telemetry view, and stay when the agent has gone.
 #[test]
@@ -616,10 +656,21 @@ fn token_counts_are_shown() {
     "script: silent:1.5,work:1,finish",
   ]);
   // Nothing to show until the agent's first turn is over.
-  term.wait_for_text("tokens not available yet", SOON);
-  // Three model calls, then the agent is closed. The counts stay.
+  term.wait_for_text("not available yet", SOON);
+  term.wait_for_text("after its first turn", SOON);
+  // Three model calls, then the agent is closed. The counts stay, and are
+  // the day's total.
   term.wait_for_text("✓ 1 done", SOON);
-  term.wait_for_text("tokens 46.2k · acus 0.06 · model fake-model-1", SOON);
+  for want in [
+    "this agent",
+    "0.06 ACUs",
+    "for 46.2k tokens · 44% cached",
+    "all agents today",
+    "for 46.2k tokens · 1 agent",
+    "model fake-model-1",
+  ] {
+    term.wait_for_text(want, SOON);
+  }
 
   term.type_text("t");
   term.wait_for_text("tokens, running total", SOON);
@@ -645,4 +696,12 @@ fn token_counts_are_shown() {
     .join("usage")
     .join(format!("{}-counter.json", kevin::paths::today()));
   assert!(!export.exists(), "the export file is removed");
+
+  // Started again, kevin still knows what was used today.
+  let mut term = start(&world, 45, 160);
+  term.wait_for_text("Agents (0)", SOON);
+  term.wait_for_text("all agents today", SOON);
+  term.wait_for_text("for 46.2k tokens · 1 agent", SOON);
+  term.type_text("q");
+  assert_eq!(term.wait_exit(SOON).code(), Some(0));
 }

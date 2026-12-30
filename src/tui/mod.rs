@@ -45,6 +45,8 @@ enum Dialog {
   },
   ConfirmQuit {
     running: usize,
+    /// How many of them were given more work after their findings.
+    follow_ups: usize,
   },
   NewAgent {
     text: String,
@@ -404,14 +406,26 @@ impl Tui {
           "y close    n keep it running".to_string(),
         ],
       },
-      Dialog::ConfirmQuit { running } => Modal::Confirm {
-        title: "Quit kevin".to_string(),
-        lines: vec![
-          format!("{running} agent(s) still running. Quitting closes them."),
-          String::new(),
-          "y quit    n stay".to_string(),
-        ],
-      },
+      Dialog::ConfirmQuit {
+        running,
+        follow_ups,
+      } => {
+        let mut lines = vec![format!(
+          "{running} agent(s) still running. Quitting closes them."
+        )];
+        if *follow_ups > 0 {
+          lines.push(format!(
+            "{follow_ups} got more work after the findings. Quitting does not update"
+          ));
+          lines.push("their findings files. Closing them with x does.".to_string());
+        }
+        lines.push(String::new());
+        lines.push("y quit    n stay".to_string());
+        Modal::Confirm {
+          title: "Quit kevin".to_string(),
+          lines,
+        }
+      }
       Dialog::NewAgent { text } => Modal::Input {
         title: "New agent".to_string(),
         text: text.clone(),
@@ -443,6 +457,7 @@ impl Tui {
       notice: self.notice.clone(),
       closing: manager.shutting_down(),
       modal,
+      spent: manager.spent(),
     }
   }
 
@@ -465,9 +480,10 @@ impl Tui {
       TermEvent::Paste(text) => {
         if let Mode::Attached(id) = self.mode {
           if !self.too_small()
-            && let Some(agent) = manager.registry.by_id(id)
+            && let Some(agent) = manager.registry.by_id_mut(id)
           {
-            agent.write(&encode::paste(&text, agent.screen.bracketed_paste()));
+            let pasted = encode::paste(&text, agent.screen.bracketed_paste());
+            agent.type_in(&pasted);
           }
         } else if let Some(Dialog::NewAgent { text: typed }) = &mut self.dialog {
           typed.push_str(&text.replace(['\r', '\n'], " "));
@@ -509,7 +525,7 @@ impl Tui {
 
   /// A key while attached. Every key goes to the agent except the detach key.
   fn on_attached_key(&mut self, key: KeyEvent, id: u64, manager: &mut Manager) {
-    let Some(agent) = manager.registry.by_id(id) else {
+    let Some(agent) = manager.registry.by_id_mut(id) else {
       self.mode = Mode::Dashboard;
       return;
     };
@@ -523,8 +539,8 @@ impl Tui {
     if self.too_small() || bytes.is_empty() {
       return;
     }
-    // A finished agent is read only: `write` passes nothing on.
-    agent.write(&bytes);
+    // A finished agent is read only: nothing is passed on.
+    agent.type_in(&bytes);
   }
 
   /// The keys of the telemetry view (spec section 13.4).
@@ -567,7 +583,10 @@ impl Tui {
         if manager.shutting_down() {
           manager.kill_all();
         } else if running > 0 {
-          self.dialog = Some(Dialog::ConfirmQuit { running });
+          self.dialog = Some(Dialog::ConfirmQuit {
+            running,
+            follow_ups: manager.follow_ups(),
+          });
         } else {
           manager.begin_shutdown(None);
         }
@@ -607,7 +626,8 @@ impl Tui {
         }
         Some(agent) if agent.state() == State::Done => {
           let name = agent.name.clone();
-          self.notice = manager.close_agent(&name).ok();
+          let (Ok(said) | Err(said)) = manager.close_agent(&name);
+          self.notice = Some(said);
         }
         Some(agent) => {
           self.dialog = Some(Dialog::ConfirmClose {

@@ -12,6 +12,11 @@ use crate::error::{Context, Result};
 use crate::fail;
 use crate::paths;
 
+/// What a done agent that got more work is asked before it is closed.
+pub const DEFAULT_WRAP_UP: &str = "This session is about to be closed. Update your findings file \
+{findings_path} so that it also covers what you did after you first wrote it. Keep its layout. \
+Then stop.";
+
 /// The preamble put in front of every task. Spec section 7.4, word for word.
 pub const DEFAULT_PREAMBLE: &str = "\
 You are a background agent started by kevin. Nobody is watching this
@@ -83,6 +88,13 @@ pub struct Status {
 pub struct Close {
   pub auto_close: bool,
   pub exit_input: String,
+  /// Typed into a done agent that was given more work after its findings,
+  /// when it is closed. `exit_input` follows once the findings file has
+  /// been saved again. `{findings_path}` is filled in. Empty: no wrap-up.
+  pub wrap_up_input: String,
+  /// How long the findings file may take to be saved again. After that the
+  /// agent is left open.
+  pub wrap_up_timeout_secs: f64,
   pub exit_timeout_secs: f64,
   /// Time between `SIGTERM` and `SIGKILL`.
   pub term_timeout_secs: f64,
@@ -185,8 +197,10 @@ impl Default for Status {
 impl Default for Close {
   fn default() -> Self {
     Close {
-      auto_close: true,
+      auto_close: false,
       exit_input: "/exit\r".to_string(),
+      wrap_up_input: DEFAULT_WRAP_UP.to_string(),
+      wrap_up_timeout_secs: 300.0,
       exit_timeout_secs: 10.0,
       term_timeout_secs: 5.0,
     }
@@ -324,6 +338,10 @@ fn validate(config: &Config) -> Result<()> {
     ),
     ("status.done_grace_secs", config.status.done_grace_secs),
     ("close.exit_timeout_secs", config.close.exit_timeout_secs),
+    (
+      "close.wrap_up_timeout_secs",
+      config.close.wrap_up_timeout_secs,
+    ),
     ("close.term_timeout_secs", config.close.term_timeout_secs),
   ] {
     if !value.is_finite() || value < 0.0 {
@@ -382,7 +400,7 @@ mod tests {
     assert_eq!(c.status.waiting_scan_lines, 6);
     assert!(c.status.waiting_patterns.is_empty());
     assert_eq!(c.status.done_grace_secs, 5.0);
-    assert!(c.close.auto_close);
+    assert!(!c.close.auto_close);
     assert_eq!(c.close.exit_input, "/exit\r");
     assert_eq!(c.close.exit_timeout_secs, 10.0);
     assert_eq!(c.ui.detach_key, "ctrl-]");
@@ -390,6 +408,11 @@ mod tests {
     assert_eq!(c.mcp.result_max_bytes, 32768);
     assert!(c.usage.export_args.is_empty());
     assert!(!c.usage.keep_files);
+    assert_eq!(c.close.wrap_up_input, DEFAULT_WRAP_UP);
+    assert!(DEFAULT_WRAP_UP.contains("{findings_path}"));
+    // One line: a newline would submit half of it.
+    assert!(!DEFAULT_WRAP_UP.contains('\n'));
+    assert_eq!(c.close.wrap_up_timeout_secs, 300.0);
   }
 
   #[test]
@@ -404,6 +427,22 @@ mod tests {
         .to_string()
         .contains("{file}")
     );
+  }
+
+  #[test]
+  fn the_example_file_lists_the_defaults() {
+    let example = parse(include_str!("../kevin.example.toml")).unwrap();
+    let default = Config::default();
+    assert_eq!(example.close.auto_close, default.close.auto_close);
+    assert_eq!(example.close.wrap_up_input, default.close.wrap_up_input);
+    assert_eq!(
+      example.close.wrap_up_timeout_secs,
+      default.close.wrap_up_timeout_secs
+    );
+    assert_eq!(example.close.exit_input, default.close.exit_input);
+    assert_eq!(example.usage.export_args, default.usage.export_args);
+    assert_eq!(example.usage.keep_files, default.usage.keep_files);
+    assert_eq!(example.status.sample_secs, default.status.sample_secs);
   }
 
   #[test]

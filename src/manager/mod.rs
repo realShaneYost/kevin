@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use crate::config::{self, EXPORT_FILE_SLOT, Loaded, TaskDelivery};
 use crate::error::{Context, Result};
 use crate::ipc::{self, AgentInfo, Op, Request};
-use crate::manager::agent::{Agent, CommandLine, Start, TickCtx};
+use crate::manager::agent::{Agent, Closing, CommandLine, Start, TickCtx};
 use crate::manager::procs::{Procs, TagScan};
 use crate::manager::registry::Registry;
 use crate::manager::sampler::{Sampler, Watch};
@@ -47,6 +47,8 @@ const SIGNAL_STEP: Duration = Duration::from_secs(2);
 const RESIZE_SETTLE: Duration = Duration::from_millis(500);
 /// How many Screen lines `result` returns for an unfinished agent.
 const TAIL_LINES: usize = 15;
+/// How often the date is looked at, for the day's totals.
+const DATE_CHECK: Duration = Duration::from_secs(20);
 
 /// What the helper threads hand to the main loop.
 pub enum Event {
@@ -62,8 +64,9 @@ pub enum Event {
   Signal(i32),
   /// CPU and memory figures from the sampler thread.
   Sample(sampler::Sample),
-  /// What an agent has used so far, from the thread that reads the export files.
-  Usage(u64, usage::Usage),
+  /// What an agent has used so far, from the thread that reads the export
+  /// files. The flag is true for the last figures of an agent that has ended.
+  Usage(u64, usage::Usage, bool),
 }
 
 pub struct Options {
@@ -102,6 +105,10 @@ pub struct Manager {
   sampler: Sampler,
   /// Reads the agents' export files. None when token counts are off.
   usage: Option<usage::Reader>,
+  /// What the agents that have ended used today and this month.
+  spent: usage::Spent,
+  /// When the date was last looked at.
+  spent_checked: Duration,
   started: Instant,
   helper: PathBuf,
   events: Sender<Event>,
@@ -135,11 +142,15 @@ impl Manager {
       // The export files hold whole conversations.
       paths::ensure_private_dir(&paths::usage_dir())
         .context("cannot create the directory for export files")?;
-      Some(usage::Reader::start(
-        events.clone(),
-        every,
-        loaded.config.usage.keep_files,
-      ))
+      let files = usage::Files {
+        keep: loaded.config.usage.keep_files,
+        ledger: Some(paths::spent_file()),
+      };
+      Some(usage::Reader::start(events.clone(), every, files))
+    };
+    let spent = match &usage {
+      Some(_) => usage::Spent::load(&paths::spent_file(), &paths::today()),
+      None => usage::Spent::default(),
     };
     // TODO(v2): a detached daemon that outlives the TUI would be started here.
     Ok(Manager {
@@ -153,6 +164,8 @@ impl Manager {
       procs: Procs::new(),
       sampler,
       usage,
+      spent,
+      spent_checked: Duration::ZERO,
       started: Instant::now(),
       helper,
       events,
@@ -194,7 +207,7 @@ impl Manager {
     self.shutdown.is_some() && self.registry.agents.iter().all(Agent::gone)
   }
 
-  fn tick_ctx(&self) -> (Timing, Duration, Duration, Duration, Duration) {
+  fn tick_ctx(&self) -> (Timing, Duration, Duration, Duration, Duration, Duration) {
     let c = &self.loaded.config;
     let step = self.shutdown.as_ref().and_then(|s| s.step);
     (
@@ -203,6 +216,7 @@ impl Manager {
         waiting_after: config::secs(c.status.waiting_after_secs),
       },
       config::secs(c.status.done_grace_secs),
+      config::secs(c.close.wrap_up_timeout_secs),
       step.unwrap_or(config::secs(c.close.exit_timeout_secs)),
       step.unwrap_or(config::secs(c.close.term_timeout_secs)),
       config::secs(c.task.type_after_quiet_secs.unwrap_or(1.0)),
@@ -220,7 +234,8 @@ impl Manager {
   /// Everything that depends on time.
   pub fn tick(&mut self) {
     let now = self.now();
-    let (timing, done_grace, exit_timeout, term_timeout, type_after_quiet) = self.tick_ctx();
+    let (timing, done_grace, wrap_up_timeout, exit_timeout, term_timeout, type_after_quiet) =
+      self.tick_ctx();
     let ctx = TickCtx {
       timing,
       patterns: &self.patterns,
@@ -228,6 +243,7 @@ impl Manager {
       // While shutting down, agents are closed by the shutdown itself.
       auto_close: self.loaded.config.close.auto_close,
       exit_input: &self.loaded.config.close.exit_input,
+      wrap_up_timeout,
       exit_timeout,
       term_timeout,
       type_after_quiet,
@@ -251,6 +267,11 @@ impl Manager {
     );
 
     self.finish_usage();
+    // A new day starts its total at nothing.
+    if self.usage.is_some() && now.saturating_sub(self.spent_checked) >= DATE_CHECK {
+      self.spent_checked = now;
+      self.spent.roll(&paths::today());
+    }
 
     if let Some(since) = self.pending_resize
       && now.saturating_sub(since) >= RESIZE_SETTLE
@@ -309,12 +330,32 @@ impl Manager {
     }
   }
 
-  /// New figures from an agent's export file.
-  pub fn on_usage(&mut self, id: u64, usage: usage::Usage) {
+  /// New figures from an agent's export file. The last ones of an agent
+  /// that has ended go into the totals.
+  pub fn on_usage(&mut self, id: u64, usage: usage::Usage, last: bool) {
     let now = self.now();
+    if last && !usage.is_empty() {
+      self.spent.roll(&paths::today());
+      self.spent.add(&usage);
+    }
     if let Some(agent) = self.registry.by_id_mut(id) {
+      agent.usage_counted |= last;
       agent.telemetry.set_usage(now, usage);
     }
+  }
+
+  /// What kevin's agents used today and this month: those that have ended,
+  /// and the others as far as their files say. None when token counts are off.
+  pub fn spent(&self) -> Option<usage::Spent> {
+    self.usage.as_ref()?;
+    let mut spent = self.spent.clone();
+    let open = self.registry.agents.iter().filter(|a| !a.usage_counted);
+    for usage in open.filter_map(|a| a.telemetry.usage()) {
+      if !usage.is_empty() {
+        spent.add(usage);
+      }
+    }
+    Some(spent)
   }
 
   /// Asks for the last read of the export file of every agent that has ended.
@@ -367,8 +408,9 @@ impl Manager {
     );
     let exit_input = self.loaded.config.close.exit_input.clone();
     let mut scan = TagScan::new(&mut self.procs);
+    // A shutdown does not wait for findings to be brought up to date.
     for agent in &mut self.registry.agents {
-      agent.begin_close(now, &exit_input, &mut scan);
+      agent.begin_close(now, &exit_input, None, &mut scan);
     }
   }
 
@@ -384,6 +426,7 @@ impl Manager {
   pub fn close_agent(&mut self, name: &str) -> std::result::Result<String, String> {
     let now = self.now();
     let exit_input = self.loaded.config.close.exit_input.clone();
+    let wrap_up = self.loaded.config.close.wrap_up_input.clone();
     let known = self.known_agents();
     let mut scan = TagScan::new(&mut self.procs);
     let Some(agent) = self.registry.by_name_mut(name) else {
@@ -395,8 +438,27 @@ impl Manager {
     if agent.state() != State::Done {
       agent.closed_by_user = true;
     }
-    agent.begin_close(now, &exit_input, &mut scan);
-    Ok(format!("Closing agent {name}."))
+    // A line typed into a question could be taken as its answer.
+    let typed_into = agent.follow_up || agent.wrapping_up();
+    if agent.state() == State::Done && typed_into && self.patterns.matches(&agent.screen) {
+      return Err(format!(
+        "Agent {name} is waiting for an answer. Attach and answer it, then close it."
+      ));
+    }
+    Ok(
+      match agent.begin_close(now, &exit_input, Some(&wrap_up), &mut scan) {
+        Closing::WrappingUp => format!(
+          "Asked {name} to update its findings. It closes when the file is saved. x again closes it now."
+        ),
+        Closing::Leaving | Closing::Nothing => format!("Closing agent {name}."),
+      },
+    )
+  }
+
+  /// How many open agents were given more work after their findings.
+  pub fn follow_ups(&self) -> usize {
+    let open = self.registry.agents.iter().filter(|a| a.alive());
+    open.filter(|a| a.follow_up).count()
   }
 
   /// Removes a finished agent's row. False when something of it is still running.
@@ -672,6 +734,7 @@ impl Manager {
         "agents": self.registry.agents.len(),
         "running": self.registry.running(),
         "uptime_secs": self.now().as_secs(),
+        "spent": self.spent(),
         "launch_dir": self.loaded.launch_dir,
         "findings_dir": self.loaded.findings_dir(),
         "shim_up": self.shim.since.is_some(),
@@ -705,13 +768,16 @@ impl Manager {
         json!({"ok": true, "agents": agents})
       }
       Op::Result { name } => self.result(&name),
-      Op::Send { name, text } => match self.registry.by_name(&name) {
-        None => ipc::error(format!("No agent named {name}. {}", self.known_agents())),
-        Some(agent) if agent.write(text.as_bytes()) => json!({"ok": true}),
-        Some(_) => ipc::error(format!(
-          "Agent {name} has ended, so nothing can be typed into it."
-        )),
-      },
+      Op::Send { name, text } => {
+        let typed = self.registry.by_name_mut(&name);
+        match typed.map(|agent| agent.type_in(text.as_bytes())) {
+          None => ipc::error(format!("No agent named {name}. {}", self.known_agents())),
+          Some(true) => json!({"ok": true}),
+          Some(false) => ipc::error(format!(
+            "Agent {name} has ended, so nothing can be typed into it."
+          )),
+        }
+      }
       Op::Close { name } => match self.close_agent(&name) {
         Ok(message) => json!({"ok": true, "message": message}),
         Err(reason) => ipc::error(reason),
@@ -934,8 +1000,8 @@ fn main_loop(
         manager.on_sample(sample);
         dirty = true;
       }
-      Ok(Event::Usage(id, usage)) => {
-        manager.on_usage(id, usage);
+      Ok(Event::Usage(id, usage, last)) => {
+        manager.on_usage(id, usage, last);
         dirty = true;
       }
       Ok(Event::Signal(signal)) => {

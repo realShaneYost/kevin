@@ -302,9 +302,10 @@ pub fn run(explicit: Option<&Path>) -> i32 {
     report.ok(
       "token counts",
       format!(
-        "on. Agents are started with \"{}\", and the files go to {}",
+        "on. Agents are started with \"{}\", and the files go to {}. Totals are kept in {}",
         export.join(" "),
-        paths::display_tilde(&paths::usage_dir())
+        paths::display_tilde(&paths::usage_dir()),
+        paths::display_tilde(&paths::spent_file())
       ),
     );
   }

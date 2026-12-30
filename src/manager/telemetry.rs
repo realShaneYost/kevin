@@ -183,6 +183,11 @@ impl History {
   }
 
   /// The agent was started with an export file, so figures are to come.
+  /// What the agent has used, once its export file has been read.
+  pub fn usage(&self) -> Option<&Usage> {
+    self.usage.as_ref()
+  }
+
   pub fn expect_usage(&mut self) {
     self.usage_on = true;
   }

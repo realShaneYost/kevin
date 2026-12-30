@@ -27,8 +27,12 @@ tick_secs = 1                      # how often the manager checks. Tests shorten
 sample_secs = 2                    # how often CPU and memory are read, and the export files are looked at
 
 [close]
-auto_close = true
+auto_close = false                 # true: close an agent as soon as its findings are written
 exit_input = "/exit\r"
+# Typed into a done agent that was given more work, when it is closed with x.
+# exit_input follows once the findings file has been saved again. "" turns it off.
+wrap_up_input = "This session is about to be closed. Update your findings file {findings_path} so that it also covers what you did after you first wrote it. Keep its layout. Then stop."
+wrap_up_timeout_secs = 300         # how long that may take. After it the agent stays open
 exit_timeout_secs = 10             # after exit_input, before SIGTERM
 term_timeout_secs = 5              # after SIGTERM, before SIGKILL
 

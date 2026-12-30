@@ -44,6 +44,12 @@ pub fn usage_dir() -> PathBuf {
   kevin_home().join("usage")
 }
 
+/// One line for every agent that has ended: what it used. The totals for
+/// the day and the month are added up from it.
+pub fn spent_file() -> PathBuf {
+  kevin_home().join("spent.jsonl")
+}
+
 /// Turns a leading `~` into the home directory.
 pub fn expand_tilde(text: &str) -> PathBuf {
   if text == "~" {
