@@ -13,7 +13,7 @@
 │     Compare build flags across targets                ││ last output                                 output rate, last 10 min      0 lines/min now · peak 30 │
 │                                                       ││ ended                                                                                            █  │
 │ ✗ 5 test-triage                       exited     9:20 ││                                                                                                 ▆█▃ │
-│     Triage the failing unit tests                     ││ cpu peak 80% · mem peak 655 MB · tokens not available yet                          t full telemetry │
+│     Triage the failing unit tests                     ││ cpu peak 80% · mem peak 655 MB · tokens not set up                                 t full telemetry │
 ╰───────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ Findings ─────────────────────────────────────────────╮╭ Last output ────────────────────────────────────────────────────────────────────────────────────────╮
 │ ~/notes/agents/findings/                              ││ Nothing on its screen yet.                                                                          │

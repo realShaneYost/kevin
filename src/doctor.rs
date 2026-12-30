@@ -291,6 +291,24 @@ pub fn run(explicit: Option<&Path>) -> i32 {
 
   check_colours(&mut report, loaded.config.ui.truecolor);
 
+  let export = &loaded.config.usage.export_args;
+  if export.is_empty() {
+    report.note(
+      "token counts",
+      "off. They come from an export file the agent CLI writes. If it can write one, \
+       name the arguments in export_args under [usage]",
+    );
+  } else {
+    report.ok(
+      "token counts",
+      format!(
+        "on. Agents are started with \"{}\", and the files go to {}",
+        export.join(" "),
+        paths::display_tilde(&paths::usage_dir())
+      ),
+    );
+  }
+
   if loaded.config.status.waiting_patterns.is_empty() {
     report.note(
       "waiting_patterns",

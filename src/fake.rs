@@ -13,18 +13,22 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// The line printed when the fake agent waits for an answer. The dev config
 /// has a waiting pattern for it.
 pub const WAITING_MARK: &str = "? waiting for input";
 pub const DEFAULT_SCRIPT: &str = "work:5,finish";
+/// The model the export file names.
+pub const MODEL: &str = "fake-model-1";
 
 const USAGE: &str = "\
 fake-agent: a stand-in for a full-screen agent CLI, for testing kevin
 
 Usage:
-  fake-agent [--script STEPS] [--prompt-file FILE] [--findings FILE] [--] [PROMPT...]
+  fake-agent [--script STEPS] [--prompt-file FILE] [--findings FILE] [--export FILE]
+             [--] [PROMPT...]
 
 Steps, joined by commas:
   work:<secs>      print a line every half second
@@ -41,6 +45,10 @@ Steps, joined by commas:
 
 A line `script: <steps>` anywhere in the prompt also sets the script.
 With no script it runs work:5,finish. Type /exit to quit.
+
+With --export it writes the conversation to FILE the way an agent CLI does
+after each turn: one model call per step, one for every two seconds of work
+and one for every line typed at it. The token counts in it are made up.
 ";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -184,6 +192,110 @@ struct Options {
   prompt: Option<String>,
   script: Option<String>,
   findings: Option<PathBuf>,
+  export: Option<PathBuf>,
+}
+
+/// The export file of an agent CLI, in the Agent Trajectory Interchange
+/// Format: the conversation step by step, and what each call of the model
+/// used. The numbers are made up, and the same for the same script.
+struct Export {
+  path: PathBuf,
+  steps: Vec<Value>,
+  calls: u64,
+  prompt: u64,
+  completion: u64,
+  cached: u64,
+}
+
+impl Export {
+  fn new(path: PathBuf, task: &str) -> Export {
+    let mut export = Export {
+      path,
+      steps: Vec::new(),
+      calls: 0,
+      prompt: 0,
+      completion: 0,
+      cached: 0,
+    };
+    export.say("system", "You are the fake agent. Follow the script.");
+    export.say("user", task);
+    export
+  }
+
+  /// A step that is not a call of the model.
+  fn say(&mut self, source: &str, message: &str) {
+    self.steps.push(json!({
+      "step_id": self.steps.len() + 1,
+      "timestamp": jiff::Timestamp::now().to_string(),
+      "source": source,
+      "message": message,
+    }));
+  }
+
+  /// One call of the model, which answers with one tool call. Every call
+  /// sends the conversation so far, so the input grows, and from the second
+  /// call on most of it comes from the cache.
+  fn call(&mut self, message: &str) {
+    self.calls += 1;
+    let prompt = 12_000 + 1_500 * self.calls;
+    let cached = if self.calls > 1 { 10_000 } else { 0 };
+    let completion = 400;
+    self.prompt += prompt;
+    self.cached += cached;
+    self.completion += completion;
+    self.steps.push(json!({
+      "step_id": self.steps.len() + 1,
+      "timestamp": jiff::Timestamp::now().to_string(),
+      "source": "agent",
+      "message": message,
+      "model_name": MODEL,
+      "reasoning_effort": "high",
+      "tool_calls": [{
+        "tool_call_id": format!("call-{}", self.calls),
+        "function_name": "exec",
+        "arguments": {"command": "true"},
+      }],
+      "metrics": {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "cached_tokens": cached,
+        "extra": {"cache_creation_input_tokens": prompt - cached},
+      },
+      "extra": {"committed_acu_cost": 0.02, "generation_model": MODEL},
+    }));
+  }
+
+  fn write(&self) -> io::Result<()> {
+    let all = json!({
+      "schema_version": "ATIF-v1.7",
+      "session_id": format!("fake-{}", std::process::id()),
+      "agent": {
+        "name": "fake-agent",
+        "version": env!("CARGO_PKG_VERSION"),
+        "model_name": MODEL,
+        "tool_definitions": [{
+          "type": "function",
+          "function": {
+            "name": "exec",
+            "description": "Runs a shell command.",
+            "parameters": {"type": "object", "properties": {"command": {"type": "string"}}},
+          },
+        }],
+        "extra": {"backend": "none", "permission_mode": "script"},
+      },
+      "steps": self.steps,
+      "final_metrics": {
+        "total_prompt_tokens": self.prompt,
+        "total_completion_tokens": self.completion,
+        "total_cached_tokens": self.cached,
+        "total_steps": self.steps.len(),
+      },
+    });
+    if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+      std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&self.path, serde_json::to_vec_pretty(&all)?)
+  }
 }
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
@@ -202,6 +314,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     match arg {
       "--script" => options.script = Some(value("--script")?),
       "--findings" => options.findings = Some(PathBuf::from(value("--findings")?)),
+      "--export" => options.export = Some(PathBuf::from(value("--export")?)),
       "--prompt-file" => {
         let file = value("--prompt-file")?;
         let text = std::fs::read_to_string(&file)
@@ -259,6 +372,7 @@ struct App {
   deaf: bool,
   keys: bool,
   spin: usize,
+  export: Option<Export>,
 }
 
 const PASTE_START: &[u8] = b"\x1b[200~";
@@ -345,6 +459,7 @@ impl App {
       deaf: false,
       keys: false,
       spin: 0,
+      export: None,
     };
     // Alternate screen, bracketed paste on, then ask where the cursor is.
     app.write("\x1b[?1049h\x1b[?2004h");
@@ -465,6 +580,28 @@ impl App {
       self.history.drain(..1000);
     }
     self.write(&seq);
+  }
+
+  /// The end of a turn: one more call of the model in the export file,
+  /// which is written again as a whole.
+  fn turn(&mut self, message: &str) {
+    let Some(export) = &mut self.export else {
+      return;
+    };
+    export.call(message);
+    if let Err(e) = export.write() {
+      let path = export.path.display().to_string();
+      self.export = None;
+      self.emit(&format!("could not write the export file {path}: {e}"));
+    }
+  }
+
+  /// A line typed at the agent, which it answers with a turn.
+  fn typed(&mut self, line: &str) {
+    if let Some(export) = &mut self.export {
+      export.say("user", line);
+    }
+    self.turn("noted");
   }
 
   fn resize(&mut self) {
@@ -609,6 +746,7 @@ impl App {
               self.queued.push_back(line);
             } else {
               self.emit(&format!("you: {line}"));
+              self.typed(&line);
             }
           }
         }
@@ -650,6 +788,9 @@ impl App {
           while Instant::now() < end {
             count += 1;
             self.emit(&format!("working on it, line {count}"));
+            if count % 4 == 0 {
+              self.turn("still working");
+            }
             let next = (Instant::now() + Duration::from_millis(500)).min(end);
             self.pump(Some(next), false)?;
           }
@@ -664,6 +805,9 @@ impl App {
           };
           self.emit(&format!("> {answer}"));
           self.emit("thanks, continuing");
+          if let Some(export) = &mut self.export {
+            export.say("user", &answer);
+          }
         }
         Step::Finish => {
           let path = findings
@@ -765,6 +909,7 @@ impl App {
           self.emit("deaf: ignoring /exit, SIGTERM and SIGHUP from now on");
         }
       }
+      self.turn(&format!("finished {}", labels[index]));
     }
     Ok(())
   }
@@ -863,6 +1008,7 @@ fn session(app: &mut App, options: Options) -> Flow<()> {
   if !task.trim().is_empty() {
     app.emit(&format!("task: {}", task_headline(&task)));
   }
+  app.export = options.export.map(|path| Export::new(path, &task));
   let script = options
     .script
     .as_deref()
@@ -1006,9 +1152,35 @@ mod tests {
     let o = parse_options(&args).unwrap();
     assert_eq!(o.script.as_deref(), Some("finish"));
     assert_eq!(o.findings, Some(PathBuf::from("/tmp/f.md")));
+    assert_eq!(o.export, None);
     assert_eq!(o.prompt.as_deref(), Some("do the --thing"));
+    let with_export = ["--export".to_string(), "/tmp/e.json".to_string()];
+    assert_eq!(
+      parse_options(&with_export).unwrap().export,
+      Some(PathBuf::from("/tmp/e.json"))
+    );
+    assert!(parse_options(&["--export".to_string()]).is_err());
     assert!(parse_options(&["--print".to_string()]).is_err());
     assert!(parse_options(&["--script".to_string()]).is_err());
+  }
+
+  #[test]
+  fn the_export_file_is_one_kevin_can_read() {
+    let dir = std::env::temp_dir().join(format!("kevin-fake-export-{}", std::process::id()));
+    let mut export = Export::new(dir.join("deep/e.json"), "Count the files.");
+    export.call("first");
+    export.say("user", "and the folders");
+    export.call("second");
+    export.write().unwrap();
+    let usage = crate::manager::usage::parse(&std::fs::read(&export.path).unwrap()).unwrap();
+    assert_eq!(usage.model.as_deref(), Some(MODEL));
+    assert_eq!(usage.effort.as_deref(), Some("high"));
+    assert_eq!(usage.prompt_tokens, 13_500 + 15_000);
+    assert_eq!(usage.completion_tokens, 800);
+    assert_eq!(usage.cached_tokens, 10_000);
+    assert_eq!(usage.acus, Some(0.04));
+    assert_eq!((usage.model_calls, usage.tool_calls), (2, 2));
+    let _ = std::fs::remove_dir_all(&dir);
   }
 
   #[test]

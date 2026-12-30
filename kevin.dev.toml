@@ -8,6 +8,9 @@
 agent_cmd = "fake-agent"           # found next to the kevin binary
 findings_dir = "target/dev-findings"
 
+[usage]
+export_args = ["--export", "{file}"]   # the fake agent writes an export file with made-up token counts
+
 [status]
 quiet_after_secs = 8
 waiting_patterns = ['\? waiting for input']

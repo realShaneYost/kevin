@@ -218,3 +218,56 @@ fn the_child_is_a_session_leader_with_a_terminal() {
   term.pty.signal_group(Signal::TERM);
   assert_eq!(term.wait_exit(SOON).signal(), Some(15));
 }
+
+/// The export file: written again after each turn, in the format a real
+/// agent CLI uses, and readable by the code kevin reads token counts with.
+#[test]
+fn writes_an_export_file_turn_by_turn() {
+  let dir = TestDir::new();
+  let export = dir.join("out/export.json");
+  let mut term = Term::start(
+    &fake_agent_bin(),
+    &[
+      "--script",
+      "work:0.2,ask:Which one?",
+      "--export",
+      export.to_str().unwrap(),
+      "--",
+      "Count",
+      "things",
+    ],
+    &[],
+    &dir,
+    30,
+    100,
+  );
+  let calls = || {
+    let bytes = std::fs::read(&export).ok()?;
+    Some(kevin::manager::usage::parse(&bytes).ok()?.model_calls)
+  };
+  term.wait_for_text(WAITING_MARK, SOON);
+  assert_eq!(calls(), Some(1), "one call for the work step");
+  term.type_text("the left one\r");
+  term.wait_for_text("script finished", SOON);
+  assert_eq!(calls(), Some(2), "one more for the question");
+  term.type_text("and now this\r");
+  term.wait_for_text("you: and now this", SOON);
+  common::wait_until("a call for the line typed at the prompt", SOON, || {
+    calls() == Some(3)
+  });
+
+  let text = std::fs::read_to_string(&export).unwrap();
+  for want in [
+    "\"schema_version\": \"ATIF-v1.7\"",
+    "\"model_name\": \"fake-model-1\"",
+    "\"committed_acu_cost\": 0.02",
+    "\"total_prompt_tokens\": 45000",
+    "Count things",
+    "the left one",
+    "and now this",
+  ] {
+    assert!(text.contains(want), "{want:?} is missing:\n{text}");
+  }
+  term.type_text("/exit\r");
+  assert_eq!(term.wait_exit(SOON).code(), Some(0));
+}

@@ -55,6 +55,8 @@ pub struct Start {
   pub now: Duration,
   /// Where raw output is recorded, when `debug.record_pty` is on.
   pub record: Option<PathBuf>,
+  /// The export file the agent CLI was told to write, when token counts are on.
+  pub export: Option<PathBuf>,
 }
 
 /// The command line for an agent.
@@ -128,6 +130,11 @@ pub struct Agent {
   /// The local time the process ended, as `HH:MM`.
   pub ended_clock: Option<String>,
   pub closed_by_user: bool,
+  /// The export file token counts are read from, if there is one.
+  pub export: Option<PathBuf>,
+  /// True while that file is being read. The manager clears it when it
+  /// has asked for the last read.
+  pub export_watched: bool,
   tracker: Tracker,
   pty: Option<Pty>,
   bytes: Option<Receiver<Vec<u8>>>,
@@ -169,6 +176,8 @@ impl Agent {
       note: None,
       screen: Screen::new(start.rows, start.cols, start.scrollback),
       closed_by_user: false,
+      export: start.export,
+      export_watched: false,
       tracker: Tracker::new(start.now),
       telemetry: History::new(start.now),
       ended_clock: None,
@@ -213,6 +222,9 @@ impl Agent {
     agent.pid = Some(pty.pid());
     agent.pty = Some(pty);
     agent.type_task = command.type_task;
+    if agent.export.is_some() {
+      agent.telemetry.expect_usage();
+    }
     if let Some(path) = start.record {
       match File::create(&path) {
         Ok(file) => {

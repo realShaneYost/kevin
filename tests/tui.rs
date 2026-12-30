@@ -448,6 +448,8 @@ fn the_telemetry_view() {
     "heavy",
     "script: silent:1,heavy:6,silent:120",
   ]);
+  // The selection settles on the first agent before the second arrives.
+  term.wait_for_text("1 heavy", SOON);
   world.ok(&["spawn", "--name", "silent", "script: silent:120"]);
   term.wait_for_text("2 silent", SOON);
 
@@ -456,7 +458,7 @@ fn the_telemetry_view() {
   term.wait_for_text("lines/min now", SOON);
   term.wait_for("cpu and memory figures on the dashboard", SOON, |screen| {
     let text = screen.text();
-    text.contains("tokens not available yet") && text.contains(" MB · ") && text.contains("cpu ")
+    text.contains("tokens not set up") && text.contains(" MB · ") && text.contains("cpu ")
   });
 
   term.type_text("t");
@@ -537,8 +539,9 @@ fn the_telemetry_view() {
   term.wait_for_text("heavy, last hour", SOON);
   term.type_text("w");
   term.wait_for_text("heavy, since start (", SOON);
-  // The selection moves, and the charts follow it.
-  term.type_text("j");
+  // The selection moves, and the charts follow it. The newer agent is the
+  // row above.
+  term.type_text("k");
   term.wait_for_text("silent, since start (", SOON);
   term.type_text("w");
   term.wait_for_text("silent, last 10 min", SOON);
@@ -553,4 +556,93 @@ fn the_telemetry_view() {
   term.wait_for_text("All agents (2)", SOON);
   term.type_text("\x1b");
   term.wait_for_text("Agents (2)", SOON);
+}
+
+/// The Agents list: whoever waits on the user comes first, then the newest.
+#[test]
+fn the_newest_agent_is_on_top() {
+  let world = World::new(&[]);
+  let mut term = start(&world, 45, 160);
+  let above = |text: &str, upper: &str, lower: &str| match (text.find(upper), text.find(lower)) {
+    (Some(upper), Some(lower)) => upper < lower,
+    _ => false,
+  };
+  world.ok(&["spawn", "--name", "first", "script: work:120\nA task"]);
+  term.wait_for_text("● 1 first", SOON);
+  world.ok(&["spawn", "--name", "second", "script: work:120\nA task"]);
+  world.ok(&["spawn", "--name", "third", "script: work:120\nA task"]);
+  term.wait_for("third, second, first", SOON, |screen| {
+    let text = screen.text();
+    above(&text, "● 3 third", "● 2 second") && above(&text, "● 2 second", "● 1 first")
+  });
+  // The selection stayed with the agent it was on, which is now the last row.
+  term.type_text("j");
+  term.wait_for_text("first   ● working", SOON);
+  term.type_text("k");
+  term.wait_for_text("second   ● working", SOON);
+
+  // An older agent that starts to wait goes above the newer ones.
+  world.ok(&["send", "first", "/exit\\r"]);
+  world.ok(&["spawn", "--name", "asker", "script: ask:Which one?\nA task"]);
+  world.ok(&["spawn", "--name", "fifth", "script: work:120\nA task"]);
+  term.wait_for("asker, then the newest", SOON, |screen| {
+    let text = screen.text();
+    above(&text, "▲ 4 asker", "● 5 fifth") && above(&text, "● 5 fifth", "● 3 third")
+  });
+  // An agent that has ended keeps its place by age: the oldest is last.
+  term.wait_for("the ended agent at the bottom", SOON, |screen| {
+    above(&screen.text(), "● 2 second", "✗ 1 first")
+  });
+
+  let manager_pid = world.manager_pid();
+  kevin::manager::pty::signal_pid(manager_pid, rustix::process::Signal::HUP);
+  term.wait_exit(SOON);
+  world.assert_nothing_left(manager_pid, Duration::from_secs(2));
+}
+
+/// Token counts from the agent's export file reach the dashboard and the
+/// telemetry view, and stay when the agent has gone.
+#[test]
+fn token_counts_are_shown() {
+  let world = World::new(&[
+    ("usage.export_args", "['--export', '{file}']"),
+    ("status.sample_secs", "0.25"),
+  ]);
+  let mut term = start(&world, 45, 160);
+  world.ok(&[
+    "spawn",
+    "--name",
+    "counter",
+    "script: silent:1.5,work:1,finish",
+  ]);
+  // Nothing to show until the agent's first turn is over.
+  term.wait_for_text("tokens not available yet", SOON);
+  // Three model calls, then the agent is closed. The counts stay.
+  term.wait_for_text("✓ 1 done", SOON);
+  term.wait_for_text("tokens 46.2k · acus 0.06 · model fake-model-1", SOON);
+
+  term.type_text("t");
+  term.wait_for_text("tokens, running total", SOON);
+  term.wait_for_text("45.0k in · 1.2k out · 44% cached", SOON);
+  // A frame arrives in pieces, so each text is waited for.
+  for want in [
+    "46.2k",
+    "acus",
+    "0.06",
+    "fake-model-1",
+    "effort",
+    "model calls",
+  ] {
+    term.wait_for_text(want, SOON);
+  }
+  // Esc and a letter in one go would read as alt and that letter.
+  term.type_text("\x1b");
+  term.wait_for_text("Agents (1)", SOON);
+  term.type_text("q");
+  assert_eq!(term.wait_exit(SOON).code(), Some(0));
+  let export = world
+    .home
+    .join("usage")
+    .join(format!("{}-counter.json", kevin::paths::today()));
+  assert!(!export.exists(), "the export file is removed");
 }

@@ -13,6 +13,7 @@ pub mod sampler;
 pub mod screen;
 pub mod status;
 pub mod telemetry;
+pub mod usage;
 
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
@@ -24,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::config::{self, Loaded, TaskDelivery};
+use crate::config::{self, EXPORT_FILE_SLOT, Loaded, TaskDelivery};
 use crate::error::{Context, Result};
 use crate::ipc::{self, AgentInfo, Op, Request};
 use crate::manager::agent::{Agent, CommandLine, Start, TickCtx};
@@ -61,6 +62,8 @@ pub enum Event {
   Signal(i32),
   /// CPU and memory figures from the sampler thread.
   Sample(sampler::Sample),
+  /// What an agent has used so far, from the thread that reads the export files.
+  Usage(u64, usage::Usage),
 }
 
 pub struct Options {
@@ -97,6 +100,8 @@ pub struct Manager {
   findings_signature: u64,
   procs: Option<Procs>,
   sampler: Sampler,
+  /// Reads the agents' export files. None when token counts are off.
+  usage: Option<usage::Reader>,
   started: Instant,
   helper: PathBuf,
   events: Sender<Event>,
@@ -122,10 +127,20 @@ impl Manager {
       paths::ensure_private_dir(&paths::pty_record_dir())
         .context("cannot create the recording directory")?;
     }
-    let sampler = Sampler::start(
-      events.clone(),
-      config::secs(loaded.config.status.sample_secs),
-    );
+    let every = config::secs(loaded.config.status.sample_secs);
+    let sampler = Sampler::start(events.clone(), every);
+    let usage = if loaded.config.usage.export_args.is_empty() {
+      None
+    } else {
+      // The export files hold whole conversations.
+      paths::ensure_private_dir(&paths::usage_dir())
+        .context("cannot create the directory for export files")?;
+      Some(usage::Reader::start(
+        events.clone(),
+        every,
+        loaded.config.usage.keep_files,
+      ))
+    };
     // TODO(v2): a detached daemon that outlives the TUI would be started here.
     Ok(Manager {
       loaded,
@@ -137,6 +152,7 @@ impl Manager {
       findings_signature: 0,
       procs: Procs::new(),
       sampler,
+      usage,
       started: Instant::now(),
       helper,
       events,
@@ -234,6 +250,8 @@ impl Manager {
         .collect(),
     );
 
+    self.finish_usage();
+
     if let Some(since) = self.pending_resize
       && now.saturating_sub(since) >= RESIZE_SETTLE
     {
@@ -287,6 +305,27 @@ impl Manager {
     for s in sample.agents {
       if let Some(agent) = self.registry.by_id_mut(s.id) {
         agent.telemetry.add_sample(now, s.cpu, s.rss, s.children);
+      }
+    }
+  }
+
+  /// New figures from an agent's export file.
+  pub fn on_usage(&mut self, id: u64, usage: usage::Usage) {
+    let now = self.now();
+    if let Some(agent) = self.registry.by_id_mut(id) {
+      agent.telemetry.set_usage(now, usage);
+    }
+  }
+
+  /// Asks for the last read of the export file of every agent that has ended.
+  fn finish_usage(&mut self) {
+    let Some(reader) = &self.usage else {
+      return;
+    };
+    for agent in &mut self.registry.agents {
+      if agent.export_watched && agent.ended.is_some() {
+        agent.export_watched = false;
+        reader.finish(agent.id);
       }
     }
   }
@@ -363,6 +402,8 @@ impl Manager {
   /// Removes a finished agent's row. False when something of it is still running.
   pub fn dismiss(&mut self, id: u64) -> bool {
     let now = self.now();
+    // Its export file is read and removed even though its row goes away.
+    self.finish_usage();
     let mut scan = TagScan::new(&mut self.procs);
     let settled = self
       .registry
@@ -402,6 +443,7 @@ impl Manager {
     task: &str,
     findings_rel: &str,
     findings_abs: &Path,
+    export: Option<&Path>,
   ) -> std::result::Result<CommandLine, String> {
     let program = resolve_agent_cmd(&self.loaded, &self.helper)
       .map_err(|e| format!("{e}. {}", self.config_hint()))?;
@@ -422,6 +464,11 @@ impl Manager {
       .iter()
       .map(OsString::from)
       .collect();
+    if let Some(file) = export {
+      let file = file.to_string_lossy();
+      let export_args = self.loaded.config.usage.export_args.iter();
+      args.extend(export_args.map(|arg| OsString::from(arg.replace(EXPORT_FILE_SLOT, &file))));
+    }
     let mut type_task = None;
     match self.loaded.config.task_delivery {
       TaskDelivery::PromptFile => {
@@ -509,7 +556,22 @@ impl Manager {
     let id = self.registry.next_id();
     let tag = format!("{}-{id}", std::process::id());
     let (findings_rel, findings_abs) = self.findings_paths(&name);
-    let command = self.command_line(&name, &tag, task, &findings_rel, &findings_abs);
+    let export = self
+      .usage
+      .is_some()
+      .then(|| paths::usage_dir().join(format!("{today}-{name}.json")));
+    if let Some(file) = &export {
+      // One left over from a manager that crashed would be read as this agent's.
+      let _ = std::fs::remove_file(file);
+    }
+    let command = self.command_line(
+      &name,
+      &tag,
+      task,
+      &findings_rel,
+      &findings_abs,
+      export.as_deref(),
+    );
     let record = self
       .loaded
       .config
@@ -531,11 +593,18 @@ impl Manager {
       scrollback: self.loaded.config.ui.scrollback_lines,
       now: self.now(),
       record,
+      export,
     };
-    self
-      .registry
-      .agents
-      .push(Agent::start(start, command, &self.events));
+    let mut agent = Agent::start(start, command, &self.events);
+    if let (Some(reader), Some(file), true) = (&self.usage, &agent.export, agent.alive()) {
+      reader.watch(usage::Watch {
+        id,
+        name: agent.name.clone(),
+        file: file.clone(),
+      });
+      agent.export_watched = true;
+    }
+    self.registry.agents.push(agent);
     Ok((id, warnings))
   }
 
@@ -863,6 +932,10 @@ fn main_loop(
       }
       Ok(Event::Sample(sample)) => {
         manager.on_sample(sample);
+        dirty = true;
+      }
+      Ok(Event::Usage(id, usage)) => {
+        manager.on_usage(id, usage);
         dirty = true;
       }
       Ok(Event::Signal(signal)) => {

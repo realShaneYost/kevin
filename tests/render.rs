@@ -13,6 +13,7 @@ use kevin::manager::sampler::Machine;
 use kevin::manager::screen::Screen;
 use kevin::manager::status::State;
 use kevin::manager::telemetry::{Series, Stats, Window};
+use kevin::manager::usage::Usage;
 use kevin::tui::attached::{self, Chip};
 use kevin::tui::dashboard::{self, Detail, Modal, Row, View};
 use kevin::tui::telemetry::{self, Sort, TableRow};
@@ -60,8 +61,32 @@ fn uart_stats() -> Stats {
     rss_start: Some(96 * MB),
     children: 0,
     samples: 354,
+    // The agent was told to write an export file and has not finished a
+    // turn yet, so there are no token counts so far.
     tokens: None,
+    usage: None,
+    usage_on: true,
   }
+}
+
+/// What the sample agent has used, as an export file would report it.
+fn uart_usage() -> Usage {
+  Usage {
+    model: Some("atlas-2".to_string()),
+    effort: Some("high".to_string()),
+    prompt_tokens: 2_412_000,
+    completion_tokens: 31_400,
+    cached_tokens: 2_122_000,
+    acus: Some(1.82),
+    model_calls: 47,
+    tool_calls: 112,
+    subagents: 0,
+  }
+}
+
+fn with_usage(stats: &mut Stats) {
+  stats.tokens = Some(uart_usage().tokens());
+  stats.usage = Some(uart_usage());
 }
 
 fn sample() -> View {
@@ -575,6 +600,34 @@ fn the_attached_view_fits_any_size() {
 }
 
 // ---------------------------------------------------------------------------
+#[test]
+fn token_counts_on_the_dashboard() {
+  let mut view = sample();
+  with_usage(&mut view.detail.as_mut().unwrap().stats);
+  let buf = draw(&view, 160, 45);
+  check("dashboard_usage_160x45.txt", &buf);
+  let text = text_of(&buf);
+  assert!(
+    text.contains("cpu 3% · mem 212 MB · tokens 2.4M · acus 1.82 · model atlas-2"),
+    "{text}"
+  );
+  assert!(text.contains("t full telemetry"), "{text}");
+  // In a narrow pane the hint makes room for the numbers, and then the
+  // figures about the process do.
+  let narrow = text_of(&draw(&view, 100, 28));
+  assert!(
+    narrow.contains("│ mem 212 MB · tokens 2.4M · acus 1.82 · model atlas-2"),
+    "{narrow}"
+  );
+  assert!(!narrow.contains("full telemetry"), "{narrow}");
+
+  // An agent that was started without an export file says so.
+  let mut off = sample();
+  off.detail.as_mut().unwrap().stats.usage_on = false;
+  let text = text_of(&draw(&off, 160, 45));
+  assert!(text.contains("tokens not set up"), "{text}");
+}
+
 // The telemetry view (docs/mockups/telemetry.svg)
 
 fn telemetry_row(name: &str, state: State, last_output_secs: u64) -> TableRow {
@@ -621,6 +674,7 @@ fn telemetry_sample() -> telemetry::View {
         .collect(),
       rss: rising(96.0 * MB as f64, 212.0 * MB as f64, 0),
       secs: 600,
+      ..Series::default()
     },
     ..telemetry_row("uart-timeout", State::NeedsInput, 190)
   };
@@ -643,6 +697,7 @@ fn telemetry_sample() -> telemetry::View {
       cpu: rising(1.0, 12.0, 40)[35..].to_vec(),
       rss: rising(90.0 * MB as f64, 188.0 * MB as f64, 30)[35..].to_vec(),
       secs: 250,
+      ..Series::default()
     },
     ..telemetry_row("journal-cleanup", State::Working, 2)
   };
@@ -663,6 +718,7 @@ fn telemetry_sample() -> telemetry::View {
         .map(|mb| mb * MB as f64)
         .collect(),
       secs: 70,
+      ..Series::default()
     },
     ..telemetry_row("doc-survey", State::Quiet, 24)
   };
@@ -709,6 +765,7 @@ fn telemetry_sample() -> telemetry::View {
         .map(|mb| mb * MB as f64)
         .collect(),
         secs: 708,
+        ..Series::default()
       },
       from_clock: "17:54".to_string(),
       to_clock: "now".to_string(),
@@ -770,6 +827,7 @@ fn telemetry_of_a_finished_agent() {
     cpu: (0..56).map(|i| (20 + (i * 13) % 60) as f64).collect(),
     rss: rising(120.0 * MB as f64, 655.0 * MB as f64, 0)[4..].to_vec(),
     secs: 560,
+    ..Series::default()
   };
   detail.to_clock = "16:10".to_string();
   detail.from_clock = "15:10".to_string();
@@ -787,6 +845,79 @@ fn telemetry_of_a_finished_agent() {
   assert!(text.contains("exited 16:10"), "{text}");
   assert!(text.contains("2026-12-28-test-triage.md"), "{text}");
   assert!(text.contains("peak 655 MB"), "{text}");
+}
+
+#[test]
+fn token_counts_in_the_telemetry_view() {
+  let theme = Theme::nord(true);
+  let mut view = telemetry_sample();
+  with_usage(&mut view.rows[0].stats);
+  let detail = view.detail.as_mut().unwrap();
+  with_usage(&mut detail.stats);
+  // The total after each of the twelve minutes. Nothing is known in the first.
+  detail.series.tokens = [
+    0.0, 0.12, 0.31, 0.55, 0.84, 1.10, 1.42, 1.75, 2.05, 2.30, 2.44, 2.4434,
+  ]
+  .iter()
+  .map(|millions| millions * 1e6)
+  .collect();
+
+  let buf = draw_telemetry(&view, 160, 45);
+  check("telemetry_usage_160x45.txt", &buf);
+  let text = text_of(&buf);
+  for want in [
+    "tokens, running total",
+    "2.4M in · 31.4k out · 88% cached",
+    "acus",
+    "1.82",
+    "atlas-2",
+    "effort",
+    "high",
+    "model calls",
+    "47",
+    // Of the facts about the process, only the pid had to go at this width.
+    "child processes",
+    "1,284 lines",
+  ] {
+    assert!(text.contains(want), "{want:?} is missing:\n{text}");
+  }
+  assert!(!text.contains("not available yet"), "{text}");
+  assert!(!text.contains("48213"), "{text}");
+  // The chart is drawn in the tokens colour, under its label.
+  let lines: Vec<&str> = text.lines().collect();
+  let y = lines
+    .iter()
+    .position(|l| l.contains("tokens, running total"))
+    .unwrap();
+  let x = lines[y][..lines[y].find("tokens, running total").unwrap()]
+    .chars()
+    .count() as u16;
+  let bar = (y as u16 + 1..buf.area().height)
+    .map(|row| &buf[(x + 30, row)])
+    .find(|cell| "▁▂▃▄▅▆▇█".contains(cell.symbol()))
+    .expect("a bar in the tokens chart");
+  assert_eq!(bar.fg, theme.tokens);
+  // The table's column, at the right end of the highlighted row.
+  let row = lines.iter().find(|l| l.contains("▲ uart-timeout")).unwrap();
+  assert!(row.trim_end_matches(['│', ' ']).ends_with("2.4M"), "{row}");
+
+  // A narrow pane has no tokens chart. The row of facts shows what was
+  // used, and the facts about the process make room.
+  let buf = draw_telemetry(&view, 100, 28);
+  check("telemetry_usage_100x28.txt", &buf);
+  let narrow = text_of(&buf);
+  for want in ["tokens in/out", "2.4M / 31.4k", "acus", "1.82", "atlas-2"] {
+    assert!(narrow.contains(want), "{want:?} is missing:\n{narrow}");
+  }
+  for gone in ["tokens, running total", "output total", "48213", "effort"] {
+    assert!(!narrow.contains(gone), "{gone:?} is still there:\n{narrow}");
+  }
+
+  // An agent started without an export file.
+  let mut off = telemetry_sample();
+  off.detail.as_mut().unwrap().stats.usage_on = false;
+  let text = text_of(&draw_telemetry(&off, 160, 45));
+  assert!(text.contains("not set up, see [usage]"), "{text}");
 }
 
 #[test]
@@ -853,7 +984,7 @@ fn telemetry_colours_and_facts() {
     Some(theme.accent)
   );
   assert_eq!(chart_colour("memory"), Some(theme.good));
-  // Tokens are not available in v1. The chart is there and says so.
+  // No token counts have come in yet. The chart is there and says so.
   assert!(text.contains("tokens, running total"), "{text}");
   assert!(text.contains("not available yet"), "{text}");
   for want in [

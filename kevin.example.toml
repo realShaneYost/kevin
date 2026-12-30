@@ -24,7 +24,7 @@ waiting_scan_lines = 6
 waiting_patterns = []              # regexes. Fill in on the work machine (docs/TUNING.md)
 done_grace_secs = 5
 tick_secs = 1                      # how often the manager checks. Tests shorten it
-sample_secs = 2                    # how often CPU and memory are read from the process table
+sample_secs = 2                    # how often CPU and memory are read, and the export files are looked at
 
 [close]
 auto_close = true
@@ -44,6 +44,10 @@ result_max_bytes = 32768
 [task]
 # preamble = """..."""             # overrides the built-in preamble. {findings_path} and {task} are filled in.
 # type_after_quiet_secs = 2        # task_delivery = "type": paste once the screen has held still this long
+
+[usage]
+export_args = []                   # e.g. ["--export", "{file}"]: the agent CLI writes its export file there, and token counts are read from it
+keep_files = false                 # keep each export file after its agent has ended. It holds the whole conversation
 
 [debug]
 record_pty = false                 # write each agent's raw terminal output to ~/.kevin/pty/

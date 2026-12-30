@@ -58,6 +58,7 @@ pub struct Config {
   pub ui: Ui,
   pub mcp: Mcp,
   pub task: Task,
+  pub usage: Usage,
   pub debug: Debug,
 }
 
@@ -72,7 +73,8 @@ pub struct Status {
   pub done_grace_secs: f64,
   /// Length of the manager's tick. Tests shorten it.
   pub tick_secs: f64,
-  /// How often CPU and memory are read from the process table.
+  /// How often CPU and memory are read from the process table, and how
+  /// often the export files are looked at.
   pub sample_secs: f64,
 }
 
@@ -123,6 +125,21 @@ pub struct Task {
   pub type_after_quiet_secs: Option<f64>,
 }
 
+/// Token counts. They come from a file the agent CLI writes itself.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Usage {
+  /// Arguments that make the agent CLI write its export file. `{file}` is
+  /// replaced with a path under `~/.kevin/usage/`. Empty: no token counts.
+  pub export_args: Vec<String>,
+  /// Keep each export file after its agent has ended. It holds the whole
+  /// conversation, so it is removed unless this is set.
+  pub keep_files: bool,
+}
+
+/// What stands for the export file's path in `usage.export_args`.
+pub const EXPORT_FILE_SLOT: &str = "{file}";
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Debug {
@@ -145,6 +162,7 @@ impl Default for Config {
       ui: Ui::default(),
       mcp: Mcp::default(),
       task: Task::default(),
+      usage: Usage::default(),
       debug: Debug::default(),
     }
   }
@@ -329,6 +347,10 @@ fn validate(config: &Config) -> Result<()> {
   if config.ui.theme != "nord" {
     fail!("ui.theme: only \"nord\" is available");
   }
+  let export = &config.usage.export_args;
+  if !export.is_empty() && !export.iter().any(|arg| arg.contains(EXPORT_FILE_SLOT)) {
+    fail!("usage.export_args must hold {EXPORT_FILE_SLOT}, which stands for the file's path");
+  }
   Ok(())
 }
 
@@ -366,6 +388,22 @@ mod tests {
     assert_eq!(c.ui.detach_key, "ctrl-]");
     assert_eq!(c.ui.scrollback_lines, 5000);
     assert_eq!(c.mcp.result_max_bytes, 32768);
+    assert!(c.usage.export_args.is_empty());
+    assert!(!c.usage.keep_files);
+  }
+
+  #[test]
+  fn the_export_arguments_name_the_file() {
+    let c = parse("[usage]\nexport_args = ['--export', '{file}']\nkeep_files = true").unwrap();
+    assert_eq!(c.usage.export_args, ["--export", "{file}"]);
+    assert!(c.usage.keep_files);
+    assert!(parse("[usage]\nexport_args = ['--export={file}']").is_ok());
+    assert!(
+      parse("[usage]\nexport_args = ['--export']")
+        .unwrap_err()
+        .to_string()
+        .contains("{file}")
+    );
   }
 
   #[test]

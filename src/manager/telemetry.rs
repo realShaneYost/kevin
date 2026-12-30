@@ -1,16 +1,18 @@
-//! What kevin measures about one agent over time (spec section 14): lines
-//! of output, CPU and memory.
+//! What kevin knows about one agent over time (spec section 14): lines of
+//! output, CPU, memory, and the tokens the agent CLI reports.
 //!
-//! Nothing here reads a clock or the process table. The manager hands in
-//! what it saw and when, so the arithmetic can be tested on its own.
+//! Nothing here reads a clock, the process table or a file. The manager
+//! hands in what it saw and when, so the arithmetic can be tested on its own.
 //!
-//! "Telemetry" means a display on this machine. Nothing is stored on disk
-//! and nothing is sent anywhere.
+//! "Telemetry" means a display on this machine. Kevin stores none of it on
+//! disk and sends nothing anywhere.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use serde::Serialize;
+
+use crate::manager::usage::Usage;
 
 /// The length of one bucket of history.
 pub const BUCKET_SECS: u64 = 10;
@@ -32,6 +34,9 @@ pub struct Bucket {
   /// The highest memory sample, in bytes.
   pub rss: u64,
   pub samples: u32,
+  /// Tokens in and out since the agent started, as known at the end of the
+  /// bucket. Zero before the first figures.
+  pub tokens: u64,
   /// How many seconds the bucket covers.
   pub secs: u32,
 }
@@ -53,6 +58,7 @@ impl Bucket {
       all.cpu_max = all.cpu_max.max(b.cpu_max);
       all.rss = all.rss.max(b.rss);
       all.samples += b.samples;
+      all.tokens = all.tokens.max(b.tokens);
       all.secs += b.secs;
     }
     all
@@ -100,6 +106,8 @@ pub struct Series {
   pub cpu: Vec<f64>,
   /// Bytes.
   pub rss: Vec<f64>,
+  /// Tokens since the agent started.
+  pub tokens: Vec<f64>,
   /// The time the values cover.
   pub secs: u64,
 }
@@ -121,8 +129,12 @@ pub struct Stats {
   /// Processes below the agent's own.
   pub children: u32,
   pub samples: u64,
-  /// Not available in v1.
+  /// Tokens in and out together. None until the agent CLI has reported some.
   pub tokens: Option<u64>,
+  /// What the agent CLI's export file says the agent used.
+  pub usage: Option<Usage>,
+  /// True when the agent was started with an export file to report into.
+  pub usage_on: bool,
 }
 
 pub struct History {
@@ -144,10 +156,8 @@ pub struct History {
   rss_peak: u64,
   rss_start: Option<u64>,
   children: u32,
-  // TODO(v2): token accounting. Two leads for the work machine: a
-  // `token_pattern` regex applied to the Screen, and the agent CLI's export
-  // file. Whichever works sets this, and the views already show it.
-  tokens: Option<u64>,
+  usage: Option<Usage>,
+  usage_on: bool,
 }
 
 impl History {
@@ -167,8 +177,24 @@ impl History {
       rss_peak: 0,
       rss_start: None,
       children: 0,
-      tokens: None,
+      usage: None,
+      usage_on: false,
     }
+  }
+
+  /// The agent was started with an export file, so figures are to come.
+  pub fn expect_usage(&mut self) {
+    self.usage_on = true;
+  }
+
+  /// New figures from the agent's export file. The last ones arrive after
+  /// the agent has ended, and still count.
+  pub fn set_usage(&mut self, now: Duration, usage: Usage) {
+    self.advance(now);
+    if let Some(bucket) = self.fine.back_mut() {
+      bucket.tokens = bucket.tokens.max(usage.tokens());
+    }
+    self.usage = Some(usage);
   }
 
   /// Opens the buckets up to `now`. Called on every tick, so a silent agent
@@ -186,7 +212,12 @@ impl History {
           .minutes
           .push(Bucket::merged(self.fine.iter().skip(from).copied()));
       }
-      self.fine.push_back(Bucket::empty());
+      // The running total of tokens goes on into the new bucket.
+      let tokens = self.fine.back().map_or(0, |b| b.tokens);
+      self.fine.push_back(Bucket {
+        tokens,
+        ..Bucket::empty()
+      });
       if self.fine.len() > FINE_BUCKETS {
         self.fine.pop_front();
       }
@@ -283,6 +314,7 @@ impl History {
       }
       series.cpu.push(cpu);
       series.rss.push(rss);
+      series.tokens.push(b.tokens as f64);
     }
     series
   }
@@ -309,7 +341,9 @@ impl History {
       rss_start: self.rss_start,
       children: self.children,
       samples: self.samples,
-      tokens: self.tokens,
+      tokens: self.usage.as_ref().map(Usage::tokens),
+      usage: self.usage.clone(),
+      usage_on: self.usage_on,
     }
   }
 }
@@ -450,6 +484,37 @@ mod tests {
     assert_eq!((s.cpu_peak, s.rss_peak, s.lines_total), (80.0, 900, 5));
     assert_eq!(s.rate_now, 0.0);
     assert_eq!(s.tokens, None);
+  }
+
+  #[test]
+  fn tokens_are_a_running_total_that_outlives_the_agent() {
+    let used = |prompt: u64, completion: u64| Usage {
+      prompt_tokens: prompt,
+      completion_tokens: completion,
+      ..Usage::default()
+    };
+    let mut h = History::new(secs(0));
+    assert_eq!(h.stats().tokens, None);
+    assert!(!h.stats().usage_on);
+    h.expect_usage();
+    assert!(h.stats().usage_on);
+    h.set_usage(secs(12), used(900, 100));
+    h.set_usage(secs(31), used(4000, 500));
+    h.advance(secs(45));
+    // Nothing known in the first ten seconds, then each total until the next.
+    assert_eq!(
+      h.series(Window::TenMinutes).tokens,
+      [0.0, 1000.0, 1000.0, 4500.0, 4500.0]
+    );
+    assert_eq!(h.stats().tokens, Some(4500));
+    // The last figures come in after the end.
+    h.end(secs(50));
+    h.set_usage(secs(52), used(5000, 600));
+    let stats = h.stats();
+    assert_eq!(stats.tokens, Some(5600));
+    assert_eq!(stats.usage.unwrap().prompt_tokens, 5000);
+    assert_eq!(h.series(Window::TenMinutes).tokens.last(), Some(&5600.0));
+    assert_eq!(h.series(Window::SinceStart).tokens, [5600.0]);
   }
 
   /// For comparing columns in a test: `NAN` is written as -1.

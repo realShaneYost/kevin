@@ -10,7 +10,7 @@ use crate::manager::status::State;
 use crate::manager::telemetry::{Stats, TEN_MINUTES, columns};
 use crate::paths::clock_span;
 use crate::tui::canvas::Canvas;
-use crate::tui::text::{bytes, clean, count, percent, rough_span, width, wrap};
+use crate::tui::text::{acus, bytes, clean, percent, rough_span, short_count, width, wrap};
 use crate::tui::theme::Theme;
 
 /// Under this width the Findings box is dropped.
@@ -482,17 +482,35 @@ fn telemetry(c: &mut Canvas<'_>, view: &View, area: Rect) {
     (false, _) if d.stats.samples > 0 => format!("peak {}", bytes(d.stats.rss_peak)),
     _ => "–".to_string(),
   };
-  // TODO(v2): token accounting fills `stats.tokens`, and this shows it.
-  let tokens = d
-    .stats
-    .tokens
-    .map_or("not available yet".to_string(), count);
-  let items = [("cpu", cpu), ("mem", mem), ("tokens", tokens)];
-  let needed: usize = items
-    .iter()
-    .map(|(label, value)| width(label) + 1 + width(value))
-    .sum::<usize>()
-    + 3 * (items.len() - 1);
+  // Tokens come from the agent CLI's export file, when it writes one.
+  let usage = d.stats.usage.as_ref();
+  let tokens = match (usage, d.stats.usage_on) {
+    (Some(usage), _) => short_count(usage.tokens()),
+    (None, true) => "not available yet".to_string(),
+    (None, false) => "not set up".to_string(),
+  };
+  let mut items = vec![("cpu", cpu), ("mem", mem), ("tokens", tokens)];
+  if let Some(cost) = usage.and_then(|u| u.acus) {
+    items.push(("acus", acus(cost)));
+  }
+  if let Some(model) = usage.and_then(|u| u.model.as_deref()) {
+    items.push(("model", clean(model)));
+  }
+  let room_for = |items: &[(&str, String)]| -> usize {
+    let texts = items
+      .iter()
+      .map(|(label, value)| width(label) + 1 + width(value));
+    texts.sum::<usize>() + 3 * (items.len() - 1)
+  };
+  // What the agent used matters more than its process. When the line is
+  // too narrow for everything, those figures go first.
+  for label in ["cpu", "mem"] {
+    if room_for(&items) <= inner.width as usize {
+      break;
+    }
+    items.retain(|(name, _)| *name != label);
+  }
+  let needed = room_for(&items);
   // The hint is also in the key hints below, so it goes first when the
   // box is narrow.
   let hint = "full telemetry";

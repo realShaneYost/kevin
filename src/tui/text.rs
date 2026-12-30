@@ -137,6 +137,34 @@ pub fn count(n: u64) -> String {
   out
 }
 
+/// A large count in a few characters: "999", "12.3k", "128k", "2.4M".
+pub fn short_count(n: u64) -> String {
+  let scaled = |value: f64, unit: &str| {
+    if value < 99.95 {
+      format!("{value:.1}{unit}")
+    } else {
+      format!("{value:.0}{unit}")
+    }
+  };
+  match n {
+    0..1_000 => n.to_string(),
+    1_000..999_500 => scaled(n as f64 / 1e3, "k"),
+    999_500..999_500_000 => scaled(n as f64 / 1e6, "M"),
+    _ => scaled(n as f64 / 1e9, "B"),
+  }
+}
+
+/// An amount of ACUs, the agent CLI's unit of cost: "0.04", "12.4", "128".
+pub fn acus(value: f64) -> String {
+  if value < 9.995 {
+    format!("{value:.2}")
+  } else if value < 99.95 {
+    format!("{value:.1}")
+  } else {
+    format!("{value:.0}")
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -154,6 +182,23 @@ mod tests {
     assert_eq!(count(999), "999");
     assert_eq!(count(1284), "1,284");
     assert_eq!(count(1234567), "1,234,567");
+    assert_eq!(short_count(0), "0");
+    assert_eq!(short_count(999), "999");
+    assert_eq!(short_count(1_000), "1.0k");
+    assert_eq!(short_count(43_500), "43.5k");
+    assert_eq!(short_count(99_949), "99.9k");
+    assert_eq!(short_count(99_950), "100k");
+    assert_eq!(short_count(999_499), "999k");
+    assert_eq!(short_count(999_500), "1.0M");
+    assert_eq!(short_count(2_449_000), "2.4M");
+    assert_eq!(short_count(128_400_000), "128M");
+    assert_eq!(short_count(3_100_000_000), "3.1B");
+    assert_eq!(acus(0.0), "0.00");
+    assert_eq!(acus(0.04), "0.04");
+    assert_eq!(acus(1.816), "1.82");
+    assert_eq!(acus(9.996), "10.0");
+    assert_eq!(acus(12.44), "12.4");
+    assert_eq!(acus(128.4), "128");
   }
 
   #[test]

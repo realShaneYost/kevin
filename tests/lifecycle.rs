@@ -852,3 +852,123 @@ fn a_silent_agent_and_a_talkative_one() {
   );
   assert!(kevin.agent("talker").last_output_secs <= 1);
 }
+
+// ---------------------------------------------------------------------------
+// Token counts
+
+const EXPORT_ON: (&str, &str) = ("usage.export_args", "['--export', '{file}']");
+
+fn export_file(kevin: &Kevin, name: &str) -> std::path::PathBuf {
+  let file = format!("{}-{name}.json", kevin::paths::today());
+  kevin.home.join("usage").join(file)
+}
+
+/// The agent CLI is asked for its export file. Kevin reads the counts out
+/// of it while the agent runs, and removes it when the agent has ended.
+#[test]
+fn token_counts_come_from_the_export_file() {
+  let kevin = Kevin::start_with(&[
+    EXPORT_ON,
+    ("close.auto_close", "false"),
+    ("status.sample_secs", "0.25"),
+  ]);
+  kevin.spawn_agent("counter", "work:0.2,finish");
+  let file = export_file(&kevin, "counter");
+  kevin.wait_state("counter", State::Done, SOON);
+  let usage = || kevin.telemetry_of("counter")["usage"].clone();
+  wait_until("the counts of two model calls", SOON, || {
+    usage()["model_calls"] == 2
+  });
+  let seen = usage();
+  assert_eq!(seen["model"], "fake-model-1");
+  assert_eq!(seen["effort"], "high");
+  assert_eq!(seen["prompt_tokens"], 28_500);
+  assert_eq!(seen["completion_tokens"], 800);
+  assert_eq!(seen["cached_tokens"], 10_000);
+  assert_eq!(seen["acus"], 0.04);
+  assert_eq!(seen["tool_calls"], 2);
+  let telemetry = kevin.telemetry_of("counter");
+  assert_eq!(telemetry["tokens"], 29_300);
+  assert_eq!(telemetry["usage_on"], true);
+  assert!(
+    file.exists(),
+    "the export file is there while the agent runs"
+  );
+
+  // A follow-up typed into the agent is one more turn.
+  kevin.ok(&["send", "counter", "one more thing\\r"]);
+  wait_until("the follow-up to be counted", SOON, || {
+    usage()["model_calls"] == 3
+  });
+
+  kevin.ok(&["close", "counter"]);
+  kevin.wait_state("counter", State::Closed, SOON);
+  wait_until("the export file to be removed", SOON, || !file.exists());
+  // What the agent used stays known, and is in the log.
+  assert_eq!(usage()["model_calls"], 3);
+  let log = kevin.log();
+  assert!(
+    log.contains(
+      "agent counter used: model fake-model-1, 45000 input tokens (20000 from the cache), \
+       1200 output tokens, 0.060 ACUs, 3 model calls, 3 tool calls, effort high"
+    ),
+    "{log}"
+  );
+  // The log has the numbers. It has nothing of the conversation.
+  assert!(!log.contains("one more thing"), "{log}");
+}
+
+#[test]
+fn without_export_arguments_there_are_no_token_counts() {
+  let kevin = Kevin::start();
+  kevin.spawn_agent("plain", "work:0.2,finish");
+  kevin.wait_state("plain", State::Closed, SOON);
+  let telemetry = kevin.telemetry_of("plain");
+  assert_eq!(telemetry["usage_on"], false);
+  assert!(telemetry["usage"].is_null(), "{telemetry}");
+  assert!(telemetry["tokens"].is_null(), "{telemetry}");
+  assert!(!kevin.home.join("usage").exists());
+}
+
+#[test]
+fn export_files_can_be_kept() {
+  let kevin = Kevin::start_with(&[
+    EXPORT_ON,
+    ("usage.keep_files", "true"),
+    ("status.sample_secs", "0.25"),
+  ]);
+  kevin.spawn_agent("kept", "work:0.2,finish");
+  kevin.wait_state("kept", State::Closed, SOON);
+  wait_until("the last counts", SOON, || {
+    kevin.log().contains("agent kept used:")
+  });
+  let file = export_file(&kevin, "kept");
+  let text = std::fs::read_to_string(&file).expect("the export file is kept");
+  assert!(text.contains("ATIF-v1.7"), "{text}");
+}
+
+/// A manager that stops takes the export files of its agents with it.
+#[test]
+fn export_files_are_removed_when_the_manager_stops() {
+  let mut kevin = Kevin::start_with(&[EXPORT_ON, ("status.sample_secs", "0.25")]);
+  kevin.spawn_agent("busy", "work:0.2,silent:120");
+  let file = export_file(&kevin, "busy");
+  wait_until("the export file", SOON, || file.exists());
+  kevin.signal(Signal::TERM);
+  kevin.wait_exit(SOON);
+  assert!(!file.exists(), "the export file is removed");
+  let log = kevin.log();
+  assert!(log.contains("agent busy used: model fake-model-1"), "{log}");
+}
+
+/// The export arguments go in front of the task, with the path filled in.
+#[test]
+fn a_cli_that_does_not_know_the_export_arguments() {
+  let kevin = Kevin::start_with(&[("usage.export_args", "['--no-such-export', '{file}']")]);
+  kevin.spawn_agent("refused", "work:60");
+  kevin.wait_state("refused", State::Exited, SOON);
+  assert_eq!(kevin.agent("refused").exit_code, Some(2));
+  let telemetry = kevin.telemetry_of("refused");
+  assert_eq!(telemetry["usage_on"], true);
+  assert!(telemetry["usage"].is_null(), "{telemetry}");
+}

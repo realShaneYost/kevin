@@ -22,7 +22,7 @@
 │                           █████                             █████                             █████                                      │
 │                           █████                             █████                             █████   ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁    │
 │ 15:10                     16:10   15:10                     16:10   15:10                     16:10   15:10                     16:10    │
-│ peak 36 · avg 21 lines/min        peak 79% · avg 50%                peak 655 MB · start 120 MB        not available yet                  │
+│ peak 36 · avg 21 lines/min        peak 79% · avg 50%                peak 655 MB · start 120 MB        not set up, see [usage]            │
 │                                                                                                                                          │
 │                                                                                                                                          │
 │                                                                                                                                          │

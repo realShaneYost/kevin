@@ -2,8 +2,8 @@
 //! and larger charts for the highlighted one. Drawn from plain data, like
 //! the dashboard.
 //!
-//! The figures come from this machine's process table and are only drawn.
-//! Nothing is stored or sent.
+//! The figures come from this machine's process table and from the export
+//! files the agent CLI writes. They are only drawn. Nothing is stored or sent.
 
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -14,7 +14,7 @@ use crate::manager::status::State;
 use crate::manager::telemetry::{Series, Stats, TEN_MINUTES, Window, columns};
 use crate::paths::clock_span;
 use crate::tui::canvas::Canvas;
-use crate::tui::text::{bytes, clean, count, percent, rough_span, width};
+use crate::tui::text::{acus, bytes, clean, count, percent, rough_span, short_count, width};
 use crate::tui::theme::Theme;
 
 /// The order of the table's rows.
@@ -346,8 +346,7 @@ fn table(c: &mut Canvas<'_>, view: &View, area: Rect) {
       );
     }
     if let Some((x, width)) = col.tokens {
-      // TODO(v2): token accounting fills `stats.tokens`.
-      let tokens = row.stats.tokens.map_or(NONE.to_string(), count);
+      let tokens = row.stats.tokens.map_or(NONE.to_string(), short_count);
       c.put_right(x + width, y, &tokens, dim);
     }
   }
@@ -406,7 +405,8 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
   // The row of plain facts sits at the bottom of the box.
   let facts_y = inner.bottom() - 2;
   let waiting = d.waiting_secs.map(clock_span);
-  let facts: [(&str, String, Style); 6] = [
+  let usage = d.stats.usage.as_ref();
+  let mut facts: Vec<(&str, String, Style)> = vec![
     (
       "last output",
       if d.alive {
@@ -438,6 +438,42 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
       c.text(),
     ),
   ];
+  if let Some(usage) = usage {
+    // A narrow pane has no tokens chart, so the count goes here.
+    if inner.width < 120 {
+      let tokens = format!(
+        "{} / {}",
+        short_count(usage.prompt_tokens),
+        short_count(usage.completion_tokens)
+      );
+      facts.push(("tokens in/out", tokens, c.text()));
+    }
+    if let Some(cost) = usage.acus {
+      facts.push(("acus", acus(cost), c.text()));
+    }
+    if let Some(model) = &usage.model {
+      facts.push(("model", clean(model), c.text()));
+    }
+    if let Some(effort) = &usage.effort {
+      facts.push(("effort", clean(effort), c.text()));
+    }
+    facts.push(("model calls", count(usage.model_calls), c.text()));
+    // What the agent used matters more than its process. Those facts go
+    // first when the row is too narrow for all of them.
+    let make_room = [
+      "pid",
+      "child processes",
+      "output total",
+      "model calls",
+      "effort",
+    ];
+    for label in make_room {
+      if inner.width / facts.len() as u16 >= 16 {
+        break;
+      }
+      facts.retain(|(name, _, _)| *name != label);
+    }
+  }
   let each = inner.width / facts.len() as u16;
   for (i, (label, value, style)) in facts.iter().enumerate() {
     let x = inner.x + i as u16 * each;
@@ -464,6 +500,12 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
     }
   };
   let sampled = d.stats.samples > 0;
+  // Without figures the tokens chart stays empty, floor and all.
+  let token_values: &[f64] = if usage.is_some() {
+    &d.series.tokens
+  } else {
+    &[]
+  };
 
   for index in 0..charts {
     let x = inner.x + index * (chart_width + gap);
@@ -514,13 +556,26 @@ fn detail(c: &mut Canvas<'_>, view: &View, area: Rect) {
           highest(&d.series.rss).max(1.0),
           theme.good,
         ),
-        // TODO(v2): token accounting draws its running total here.
         _ => (
           "tokens, running total",
-          d.stats.tokens.map_or(NONE.to_string(), count),
-          "not available yet".to_string(),
-          &[],
-          1.0,
+          d.stats.tokens.map_or(NONE.to_string(), short_count),
+          match (usage, d.stats.usage_on) {
+            (Some(usage), _) => {
+              let mut summary = format!(
+                "{} in · {} out",
+                short_count(usage.prompt_tokens),
+                short_count(usage.completion_tokens)
+              );
+              if let Some(share) = usage.cached_percent() {
+                summary.push_str(&format!(" · {share}% cached"));
+              }
+              summary
+            }
+            (None, true) => "not available yet".to_string(),
+            (None, false) => "not set up, see [usage]".to_string(),
+          },
+          token_values,
+          highest(token_values).max(1.0),
           theme.tokens,
         ),
       };

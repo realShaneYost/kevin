@@ -39,6 +39,11 @@ pub fn pty_record_dir() -> PathBuf {
   kevin_home().join("pty")
 }
 
+/// Where agents write their export files, which token counts are read from.
+pub fn usage_dir() -> PathBuf {
+  kevin_home().join("usage")
+}
+
 /// Turns a leading `~` into the home directory.
 pub fn expand_tilde(text: &str) -> PathBuf {
   if text == "~" {

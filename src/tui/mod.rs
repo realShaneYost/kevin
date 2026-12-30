@@ -333,12 +333,12 @@ impl Tui {
     canvas::too_small(self.size.0, self.size.1)
   }
 
-  /// The agents in display order: those that need input first, the rest in
-  /// spawn order.
+  /// The agents in display order: those that need input first, then the
+  /// rest. Within both, the newest comes first.
   fn order(manager: &Manager) -> Vec<&Agent> {
-    let agents = &manager.registry.agents;
-    let waiting = agents.iter().filter(|a| a.state() == State::NeedsInput);
-    let others = agents.iter().filter(|a| a.state() != State::NeedsInput);
+    let newest_first = || manager.registry.agents.iter().rev();
+    let waiting = newest_first().filter(|a| a.state() == State::NeedsInput);
+    let others = newest_first().filter(|a| a.state() != State::NeedsInput);
     waiting.chain(others).collect()
   }
 

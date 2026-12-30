@@ -56,6 +56,8 @@ Then, in pane 1:
 
 `kevin.dev.toml` points kevin at the fake agent. Started without a config file, kevin looks for `devin-fed`, and says so on its bottom line if it is not installed.
 
+The last line of the Telemetry box shows token counts, a cost and a model name. With the fake agent they are made up: `kevin.dev.toml` asks it for an export file, the way [Token counts](#token-counts) describes for a real agent CLI.
+
 The text after `script:` is for the fake agent only. It tells it what to act out:
 
 | Step | What the fake agent does |
@@ -155,7 +157,37 @@ Patterns in `status.waiting_patterns` are regular expressions in the usual Rust 
 | `✗` | exited | its process ended without finished findings |
 | `✗` | failed | it could not be started |
 
+The Agents list shows the agents that wait on you first, then the rest. In both groups the newest agent is on top. An agent's number never changes, so `1` to `9` always attach to the same one.
+
 The bars in the Telemetry box are the selected agent's output rate: the lines it printed per minute, over the last ten minutes. CPU and memory are for the agent's process and everything it starts on this machine.
+
+## Token counts
+
+Kevin sees an agent's terminal and nothing else, so it cannot count tokens itself. The counts come from the agent CLI, if it can write an export file: its conversation, step by step, in the Agent Trajectory Interchange Format, with what each call of the model used. `devin-fed --export <file>` writes one after each turn. To turn the counts on:
+
+```toml
+[usage]
+export_args = ["--export", "{file}"]
+```
+
+Kevin then starts every agent with these arguments, with `{file}` replaced by a path under `~/.kevin/usage/`. Every two seconds (`status.sample_secs`) it looks whether the file has changed, and reads from it:
+
+- the model's name, and the reasoning effort when the file states one
+- input tokens, how many of them came from the cache, and output tokens
+- the cost in ACUs, added up from the `committed_acu_cost` of each step
+- how often the model was called, and how many tool calls it made
+
+If the agent started subagents of its own and the file holds their conversations, what they used is counted in.
+
+The dashboard's Telemetry box shows them on its last line: `tokens 2.4M · acus 1.82 · model …`. The telemetry view has a tokens column, a chart of the running total, and the cost, model and number of model calls in its row of facts. The figures stay after the agent has ended.
+
+Things to know:
+
+- **The numbers move when the CLI writes the file**, which is after a turn, not during one. Until an agent's first turn is over, the views say "not available yet". An agent started without `export_args` says "not set up".
+- **The export file holds the whole conversation.** Kevin reads the figures above out of it and skips the rest: the text is never kept, shown or logged. The file is in a directory only your user can open, and kevin removes it when the agent has ended. `keep_files = true` under `[usage]` keeps it.
+- **The totals go into the log** when an agent ends, as one line: `agent <name> used: model …, … input tokens (… from the cache), … output tokens, … ACUs, … model calls, … tool calls`.
+- **Kevin counts its own agents only.** What your main session uses is not in these figures.
+- The format was read from a sample file with its numbers blanked out. [docs/TUNING.md](docs/TUNING.md) section 6 lists what to compare against the CLI's own figures before trusting the numbers.
 
 ## Files kevin writes
 
@@ -165,6 +197,7 @@ The bars in the Telemetry box are the selected agent's output rate: the lines it
 | `~/.kevin/kevin.log` | the log |
 | `~/.kevin/tasks/` | the task text given to each agent |
 | `~/.kevin/pty/` | each agent's raw terminal output, only with `debug.record_pty = true` |
+| `~/.kevin/usage/` | each running agent's export file, only with `usage.export_args`. The agent CLI writes it, and kevin removes it when the agent has ended |
 | `<launch_dir>/agents/findings/` | created if missing. The agents write their findings files here |
 
 `KEVIN_HOME` moves `~/.kevin`. `KEVIN_SOCKET` moves the socket alone.
@@ -199,7 +232,7 @@ grep "^$manager " kevin.trace | grep 'socket(' | grep -v AF_UNIX
 
 That prints nothing, whatever the agents do. A quicker look on either system, while kevin runs: `lsof -a -i -p $(pgrep -o -x kevin)` lists the manager's internet sockets, and lists none.
 
-The "telemetry" view is a display on this machine. The numbers come from the local process table, are drawn, and are not stored or sent.
+The "telemetry" view is a display on this machine. The numbers come from the local process table and from the export files the agent CLI writes on this machine. They are drawn, and are not stored or sent.
 
 ## Tests
 
@@ -216,7 +249,7 @@ The pictures of the three views in `tests/golden/` are plain text. After a delib
 ## Not in this version
 
 - **Scrolling back** in the attached view. The agent CLI's own scrolling works as usual.
-- **Token counts.** The views have a place for them and say "not available yet".
+- **A record of past agents.** What an agent used is shown while its row is there, and written to the log when it ends. Nothing adds it up by day.
 - **Locking of notes.** `--claim` only warns when two agents name the same path.
 - **Running without its pane.** Closing kevin's pane closes its agents.
 - **Keys from the newer keyboard protocols.** `shift-enter` reaches the agent as a plain Enter. `alt-enter` and `ctrl-j` pass through as they are.
@@ -230,6 +263,9 @@ The pictures of the three views in `tests/golden/` are plain text. After a delib
 | `agent_cmd "…" was not found on PATH` | The message names the config the manager runs on. Usually the manager was started without `--config`, or from another directory than the one with `kevin.toml` |
 | `kevin: pane too small` | Make the pane at least 100 by 28 |
 | The background is a plain or brownish grey, not Nord's blue-grey | Kevin is sending the 256 standard colours, which have no blue-grey. The `colours` line of `kevin doctor` says why. Set `truecolor = "always"` under `[ui]`. Inside tmux, tmux must also be told that the terminal around it takes 24-bit colour: `set -as terminal-features ",xterm-256color:RGB"` in `~/.tmux.conf` |
+| Tokens say `not set up` | Token counts are off: [Token counts](#token-counts). The `token counts` line of `kevin doctor` says so too |
+| Tokens stay at `not available yet` | The agent CLI has not written its export file, or kevin cannot read it. `ls -l ~/.kevin/usage/` while the agent runs shows whether the file is there. If it is, `~/.kevin/kevin.log` says why it could not be read |
+| Every agent ends at once after `export_args` was set | The agent CLI does not know those arguments. Attach to the ended agent to read what it printed |
 | An agent that asks a question shows `quiet` | The waiting patterns are not filled in yet: [docs/TUNING.md](docs/TUNING.md) |
 | An agent's screen looks wrong when attached | Turn on `debug.record_pty`, repeat it, and keep the file from `~/.kevin/pty/`. `kevin dump <name>` shows what kevin thinks is on the screen |
 | Anything else | `~/.kevin/kevin.log`, and `kevin doctor` |
