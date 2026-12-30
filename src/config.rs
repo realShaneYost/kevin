@@ -445,6 +445,23 @@ mod tests {
     assert_eq!(example.status.sample_secs, default.status.sample_secs);
   }
 
+  /// The config for the work machine: the real agent CLI, with token
+  /// counts on and done agents left open.
+  #[test]
+  fn the_work_file_is_what_the_work_machine_runs_with() {
+    let work = parse(include_str!("../kevin.work.toml")).unwrap();
+    assert_eq!(work.agent_cmd, "devin-fed");
+    assert_eq!(work.usage.export_args, ["--export", "{file}"]);
+    assert!(!work.usage.keep_files);
+    assert!(!work.close.auto_close);
+    assert_eq!(work.close.wrap_up_input, DEFAULT_WRAP_UP);
+    // What is found on the machine is not set here, so that nothing in
+    // this file stands in for it.
+    assert_eq!(work.launch_dir, None);
+    assert!(work.status.waiting_patterns.is_empty());
+    assert!(work.agent_args.is_empty());
+  }
+
   #[test]
   fn the_spec_example_parses() {
     let text = r#"

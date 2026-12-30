@@ -1,0 +1,42 @@
+# Config for the work machine, where the agent CLI is devin-fed.
+#
+# First setup: copy this file to the vault root as kevin.toml.
+#
+# Updating: if a kevin.toml is already in use on this machine, do not
+# replace it with this file. Bring it up to date instead:
+#   - keep what was set on this machine: launch_dir, waiting_patterns,
+#     agent_args, and any key this file does not have
+#   - add the lines below that it lacks, and change the ones that differ
+#
+# Every key that is not here has a default. kevin.example.toml lists them.
+
+agent_cmd = "devin-fed"
+
+# Where agents start: the notes vault root. Without this line it is the
+# directory kevin is started in.
+# launch_dir = "~/notes"
+
+# Passed to every agent. Empty, so agents ask before risky actions.
+# agent_args = []
+
+[usage]
+# Token counts and ACUs. Every agent is started with these arguments, and
+# writes its export file under ~/.kevin/usage/. Kevin reads the numbers from
+# it and removes the file when the agent has ended.
+export_args = ["--export", "{file}"]
+
+[close]
+# A done agent stays open, so that more work can be typed into it. x closes
+# it, and has it update its findings first if it got more work.
+auto_close = false
+
+[status]
+# What an agent's screen shows when it waits for an answer, as regexes.
+# They are found on this machine (docs/TUNING.md, section 2). Keep the ones
+# that are already in kevin.toml. Without any, an agent that asks a question
+# shows as quiet, not as needs input.
+# waiting_patterns = []
+
+[ui]
+# "always" if kevin's background shows as plain grey and not as dark blue.
+truecolor = "auto"

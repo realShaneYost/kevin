@@ -125,12 +125,7 @@ kevin doctor             check the setup
 ## Setting up on the work machine
 
 1. Clone and build as above. Put `kevin` on your `PATH`, for example `install -m 755 target/release/kevin ~/.local/bin/`.
-2. In the vault root, create `kevin.toml`:
-
-   ```toml
-   launch_dir = "~/notes"
-   agent_cmd = "devin-fed"
-   ```
+2. Copy [kevin.work.toml](kevin.work.toml) to the vault root as `kevin.toml`. It names `devin-fed`, turns [token counts](#token-counts) on, and leaves done agents open. Set `launch_dir` in it if kevin will not always be started from the vault root.
 
    Every other key has a default. [kevin.example.toml](kevin.example.toml) lists them all.
 3. Run `kevin doctor` in the vault root. It checks the config, that `agent_cmd` is on `PATH`, that the findings directory can be written, and that kevin can open a pseudo-terminal and read the process table on this machine. It changes nothing.
@@ -141,6 +136,15 @@ kevin doctor             check the setup
 8. Fill in the waiting patterns, so that an agent that asks a question shows as `needs input`. [docs/TUNING.md](docs/TUNING.md) walks through it, along with the other things to check on the first day.
 
 Kevin does not choose the agents' permission mode. `agent_args` in the config is passed to every agent, and it is empty by default, so agents ask before risky actions and show up as needing input.
+
+### Updating
+
+1. In the repository: `git pull`, then `cargo build --release --locked`.
+2. Quit kevin with `q`. Its agents are closed with it.
+3. Install the new binary over the old one, for example `install -m 755 target/release/kevin ~/.local/bin/`.
+4. Bring the `kevin.toml` in use up to date from [kevin.work.toml](kevin.work.toml). Do not replace it: keep what was set on this machine, which is `launch_dir`, `waiting_patterns`, `agent_args` and any key the work file does not have. Add the lines it lacks, and change the ones that differ.
+5. Run `kevin doctor` from the vault root. With the work file's settings its `token counts` line says `on`.
+6. Start kevin again. The main session can stay as it is.
 
 ## Configuration
 
@@ -198,6 +202,8 @@ Kevin sees an agent's terminal and nothing else, so it cannot count tokens itsel
 [usage]
 export_args = ["--export", "{file}"]
 ```
+
+[kevin.work.toml](kevin.work.toml) has this block already.
 
 Kevin then starts every agent with these arguments, with `{file}` replaced by a path under `~/.kevin/usage/`. Every two seconds (`status.sample_secs`) it looks whether the file has changed, and reads from it:
 
